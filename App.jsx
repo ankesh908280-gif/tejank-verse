@@ -1,0 +1,741 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Home,
+  LayoutGrid,
+  Search,
+  Compass,
+  Flame,
+  Trophy,
+  UploadCloud,
+  BarChart3,
+  ShieldCheck,
+  HelpCircle,
+  Sun,
+  Moon,
+  LogIn,
+  LogOut,
+  User,
+  Megaphone
+} from 'lucide-react';
+import { CATEGORIES, STORE_INFO } from './config';
+import {
+  subscribeStoreData,
+  subscribeAuth,
+  checkIsAdmin,
+  isDemoMode,
+  switchDemoRole,
+  logoutUser
+} from './services/storeService';
+import { formatCount } from './utils/helpers';
+import AppCard from './components/AppCard';
+import CategoryIcon from './components/CategoryIcon';
+import AuthModal from './components/AuthModal';
+import AppDetailsView from './views/AppDetailsView';
+import SubmitAppView from './views/SubmitAppView';
+import DeveloperPortalView from './views/DeveloperPortalView';
+import AdminPanelView from './views/AdminPanelView';
+
+function parseHash() {
+  const raw = (window.location.hash || '#home').replace(/^#/, '');
+  if (raw.startsWith('app/')) {
+    return { view: 'details', slug: raw.slice(4) };
+  }
+  const allowed = [
+    'home',
+    'apps',
+    'search',
+    'categories',
+    'trending',
+    'toprated',
+    'submit',
+    'dev',
+    'admin',
+    'howto',
+    'profile'
+  ];
+  return { view: allowed.includes(raw) ? raw : 'home', slug: '' };
+}
+
+export default function App() {
+  const [route, setRoute] = useState(parseHash);
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('tejank_verse_theme') || 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  const [store, setStore] = useState({
+    apps: [],
+    submissions: [],
+    reviews: {},
+    downloadsDaily: {},
+    settings: { broadcast: '', siteTagline: STORE_INFO.tagline },
+    admins: {}
+  });
+  const [user, setUser] = useState(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [sortBy, setSortBy] = useState('latest');
+  const [toast, setToast] = useState('');
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('tejank_verse_theme', theme);
+    } catch {
+      // Ignore
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    const unsubStore = subscribeStoreData((data) => setStore(data));
+    const unsubAuth = subscribeAuth((u) => setUser(u));
+    const onHash = () => setRoute(parseHash());
+    window.addEventListener('hashchange', onHash);
+    return () => {
+      unsubStore();
+      unsubAuth();
+      window.removeEventListener('hashchange', onHash);
+    };
+  }, []);
+
+  function showToast(msg) {
+    setToast(msg);
+    setTimeout(() => setToast(''), 3200);
+  }
+
+  function navigate(view, slug = '') {
+    const nextHash = view === 'details' && slug ? `#app/${slug}` : `#${view}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    } else {
+      setRoute({ view, slug });
+    }
+    window.scrollTo?.({ top: 0, behavior: 'smooth' });
+  }
+
+  function openApp(app) {
+    navigate('details', app.slug || app.id);
+  }
+
+  const isAdmin = checkIsAdmin(user, store.admins);
+  const pendingCount = store.submissions.filter((s) => s.status === 'pending').length;
+
+  const totalDownloads = useMemo(
+    () => store.apps.reduce((sum, a) => sum + (Number(a.downloads) || 0), 0),
+    [store.apps]
+  );
+
+  const topRatedApps = useMemo(
+    () => [...store.apps].sort((a, b) => (b.ratingAvg || 0) - (a.ratingAvg || 0)).slice(0, 6),
+    [store.apps]
+  );
+
+  const trendingApps = useMemo(
+    () =>
+      [...store.apps]
+        .sort((a, b) => (b.trending ? 1 : 0) - (a.trending ? 1 : 0) || (b.downloads || 0) - (a.downloads || 0))
+        .slice(0, 6),
+    [store.apps]
+  );
+
+  const filteredApps = useMemo(() => {
+    let list = [...store.apps];
+    if (selectedCategory !== 'all') {
+      list = list.filter((a) => a.category === selectedCategory);
+    }
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      list = list.filter(
+        (a) =>
+          a.name.toLowerCase().includes(q) ||
+          (a.developerName || '').toLowerCase().includes(q) ||
+          (a.packageName || '').toLowerCase().includes(q) ||
+          (a.tagline || '').toLowerCase().includes(q) ||
+          (a.category || '').toLowerCase().includes(q)
+      );
+    }
+    if (sortBy === 'downloads') list.sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
+    else if (sortBy === 'rating') list.sort((a, b) => (b.ratingAvg || 0) - (a.ratingAvg || 0));
+    else if (sortBy === 'size') list.sort((a, b) => (a.sizeMB || 0) - (b.sizeMB || 0));
+    else list.sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
+    return list;
+  }, [store.apps, selectedCategory, searchQuery, sortBy]);
+
+  const activeApp = useMemo(
+    () => store.apps.find((a) => a.slug === route.slug || a.id === route.slug),
+    [store.apps, route.slug]
+  );
+
+  async function handleLogout() {
+    await logoutUser();
+    setUser(null);
+    showToast('Signed out successfully');
+    if (route.view === 'admin') navigate('home');
+  }
+
+  return (
+    <div className="app-shell">
+      {/* Desktop Sidebar */}
+      <aside className="sidebar" aria-label="Primary Navigation">
+        <div className="brand-box" onClick={() => navigate('home')}>
+          <div className="brand-logo">TV</div>
+          <div>
+            <div className="brand-title">{STORE_INFO.name}</div>
+            <div className="brand-sub">by {STORE_INFO.developer}</div>
+          </div>
+        </div>
+
+        <div className="nav-group-label">Discover</div>
+        <button className={`nav-item ${route.view === 'home' ? 'active' : ''}`} onClick={() => navigate('home')}>
+          <Home size={18} /> Home
+        </button>
+        <button className={`nav-item ${route.view === 'apps' ? 'active' : ''}`} onClick={() => navigate('apps')}>
+          <LayoutGrid size={18} /> All Apps
+          <span className="nav-badge">{store.apps.length}</span>
+        </button>
+        <button className={`nav-item ${route.view === 'categories' ? 'active' : ''}`} onClick={() => navigate('categories')}>
+          <Compass size={18} /> Categories
+        </button>
+        <button className={`nav-item ${route.view === 'trending' ? 'active' : ''}`} onClick={() => navigate('trending')}>
+          <Flame size={18} /> Trending
+        </button>
+        <button className={`nav-item ${route.view === 'toprated' ? 'active' : ''}`} onClick={() => navigate('toprated')}>
+          <Trophy size={18} /> Top Rated
+        </button>
+
+        <div className="nav-group-label">Developers</div>
+        <button className={`nav-item ${route.view === 'submit' ? 'active' : ''}`} onClick={() => navigate('submit')}>
+          <UploadCloud size={18} /> Upload APK
+        </button>
+        <button className={`nav-item ${route.view === 'dev' ? 'active' : ''}`} onClick={() => navigate('dev')}>
+          <BarChart3 size={18} /> Dev Studio
+        </button>
+        {isAdmin && (
+          <button className={`nav-item ${route.view === 'admin' ? 'active' : ''}`} onClick={() => navigate('admin')}>
+            <ShieldCheck size={18} /> Admin Panel
+            {pendingCount > 0 && <span className="nav-badge warn">{pendingCount}</span>}
+          </button>
+        )}
+
+        <div className="nav-group-label">More</div>
+        <button className={`nav-item ${route.view === 'howto' ? 'active' : ''}`} onClick={() => navigate('howto')}>
+          <HelpCircle size={18} /> How to Install
+        </button>
+        <button className={`nav-item ${route.view === 'profile' ? 'active' : ''}`} onClick={() => navigate('profile')}>
+          <User size={18} /> Profile
+        </button>
+
+        <div className="sidebar-footer">
+          <button
+            className="nav-item"
+            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          >
+            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            {theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          </button>
+          {user ? (
+            <button className="nav-item" onClick={handleLogout}>
+              <LogOut size={18} /> Sign Out
+            </button>
+          ) : (
+            <button className="btn btn-primary" onClick={() => setAuthModalOpen(true)}>
+              <LogIn size={16} /> Login / Sign Up
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="main-area">
+        <header className="topbar">
+          <div className="mobile-brand" onClick={() => navigate('home')}>
+            <div className="brand-logo" style={{ width: 32, height: 32, fontSize: 14, borderRadius: 9 }}>
+              TV
+            </div>
+            <span>{STORE_INFO.name}</span>
+          </div>
+
+          <div className="topbar-search">
+            <Search size={16} color="var(--text-muted)" />
+            <input
+              type="search"
+              placeholder="Search apps, games, developers..."
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                if (route.view !== 'search' && e.target.value.trim()) {
+                  navigate('search');
+                }
+              }}
+              aria-label="Search apps"
+            />
+          </div>
+
+          <div className="topbar-actions">
+            <button
+              className="icon-btn"
+              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              aria-label="Toggle theme"
+              title="Toggle Light/Dark theme"
+            >
+              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+
+            {user ? (
+              <button className="btn btn-secondary btn-sm" onClick={() => navigate('profile')}>
+                <User size={15} /> {user.displayName?.split(' ')[0] || 'Account'}
+              </button>
+            ) : (
+              <button className="btn btn-primary btn-sm" onClick={() => setAuthModalOpen(true)}>
+                <LogIn size={15} /> Sign In
+              </button>
+            )}
+          </div>
+        </header>
+
+        {isDemoMode() && (
+          <div className="demo-bar">
+            <span>
+              <strong>Preview Mode:</strong> Add Firebase & Worker keys in <code>src/config.js</code> for live data. Test roles:
+            </span>
+            <div className="demo-pills">
+              {[
+                { id: 'guest', label: 'Guest' },
+                { id: 'user', label: 'User' },
+                { id: 'developer', label: 'Developer' },
+                { id: 'admin', label: 'Admin' }
+              ].map((r) => {
+                const isAct =
+                  (r.id === 'guest' && !user) || (user && user.role === r.id);
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    className={`demo-pill ${isAct ? 'active' : ''}`}
+                    onClick={() => {
+                      const nextU = switchDemoRole(r.id);
+                      setUser(nextU);
+                      showToast(`Viewing as ${r.label}`);
+                    }}
+                  >
+                    {r.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {store.settings?.broadcast && (
+          <div className="broadcast-bar">
+            <Megaphone size={16} color="var(--accent)" style={{ flexShrink: 0 }} />
+            <span>{store.settings.broadcast}</span>
+          </div>
+        )}
+
+        <main className="page-container">
+          {/* HOME VIEW */}
+          {route.view === 'home' && (
+            <div>
+              <section className="hero-card">
+                <div>
+                  <h1>{STORE_INFO.name}</h1>
+                  <p>
+                    {store.settings?.siteTagline || STORE_INFO.tagline}. Discover indie Android
+                    apps or publish your own APK up to {STORE_INFO.maxApkSizeMB} MB — 100% free &
+                    VirusTotal checked.
+                  </p>
+                  <div className="hero-actions">
+                    <button className="btn hero-btn-white" onClick={() => navigate('apps')}>
+                      Explore All Apps
+                    </button>
+                    <button className="btn hero-btn-glass" onClick={() => navigate('submit')}>
+                      <UploadCloud size={16} /> Publish Your APK
+                    </button>
+                  </div>
+                </div>
+                <div className="hero-stats">
+                  <div className="hero-stat-box">
+                    <strong>{store.apps.length}</strong>
+                    <span>Verified APKs</span>
+                  </div>
+                  <div className="hero-stat-box">
+                    <strong>{formatCount(totalDownloads)}</strong>
+                    <span>Downloads</span>
+                  </div>
+                </div>
+              </section>
+
+              {/* Quick Categories */}
+              <div className="chip-row" style={{ marginBottom: 8 }}>
+                <button
+                  className={`chip ${selectedCategory === 'all' ? 'active' : ''}`}
+                  onClick={() => {
+                    setSelectedCategory('all');
+                    navigate('apps');
+                  }}
+                >
+                  All Categories
+                </button>
+                {CATEGORIES.map((cat) => (
+                  <button
+                    key={cat.id}
+                    className="chip"
+                    onClick={() => {
+                      setSelectedCategory(cat.id);
+                      navigate('apps');
+                    }}
+                  >
+                    <CategoryIcon name={cat.icon} size={15} />
+                    {cat.name}
+                  </button>
+                ))}
+              </div>
+
+              {/* Top Rated */}
+              <div className="section-head">
+                <h2 className="section-title">
+                  <Trophy size={20} color="#f59e0b" /> Top Rated
+                </h2>
+                <button className="btn btn-secondary btn-sm" onClick={() => navigate('toprated')}>
+                  View All
+                </button>
+              </div>
+              <div className="app-grid">
+                {topRatedApps.slice(0, 4).map((app) => (
+                  <AppCard key={app.id} app={app} onOpen={openApp} />
+                ))}
+              </div>
+
+              {/* Featured & Latest */}
+              <div className="section-head">
+                <h2 className="section-title">
+                  Featured & Latest <span className="count-pill">{store.apps.length} apps</span>
+                </h2>
+                <button className="btn btn-secondary btn-sm" onClick={() => navigate('apps')}>
+                  Browse All
+                </button>
+              </div>
+              <div className="app-grid">
+                {store.apps.slice(0, 8).map((app) => (
+                  <AppCard key={app.id} app={app} onOpen={openApp} />
+                ))}
+              </div>
+
+              {/* Trending Worldwide */}
+              <div className="section-head">
+                <h2 className="section-title">
+                  <Flame size={20} color="#f97316" /> Trending Now
+                </h2>
+                <button className="btn btn-secondary btn-sm" onClick={() => navigate('trending')}>
+                  See Trending
+                </button>
+              </div>
+              <div className="app-grid">
+                {trendingApps.slice(0, 4).map((app) => (
+                  <AppCard key={app.id} app={app} onOpen={openApp} />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* ALL APPS / SEARCH VIEW */}
+          {(route.view === 'apps' || route.view === 'search') && (
+            <div>
+              <div className="section-head" style={{ marginTop: 0 }}>
+                <h1 className="section-title">
+                  {route.view === 'search' ? `Search Results` : 'All Android APKs'}{' '}
+                  <span className="count-pill">{filteredApps.length}</span>
+                </h1>
+                <select
+                  className="select"
+                  style={{ width: 'auto', minWidth: 165 }}
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                  aria-label="Sort apps"
+                >
+                  <option value="latest">Sort: Latest</option>
+                  <option value="downloads">Sort: Most Downloaded</option>
+                  <option value="rating">Sort: Top Rated</option>
+                  <option value="size">Sort: Smallest Size</option>
+                </select>
+              </div>
+
+              <div className="chip-row" style={{ marginBottom: 16 }}>
+                <button
+                  className={`chip ${selectedCategory === 'all' ? 'active' : ''}`}
+                  onClick={() => setSelectedCategory('all')}
+                >
+                  All
+                </button>
+                {CATEGORIES.map((cat) => (
+                  <button
+                    key={cat.id}
+                    className={`chip ${selectedCategory === cat.id ? 'active' : ''}`}
+                    onClick={() => setSelectedCategory(cat.id)}
+                  >
+                    <CategoryIcon name={cat.icon} size={14} /> {cat.name}
+                  </button>
+                ))}
+              </div>
+
+              {filteredApps.length === 0 ? (
+                <div className="details-card" style={{ textAlign: 'center', padding: 40 }}>
+                  <p style={{ color: 'var(--text-muted)' }}>
+                    No apps matched your filter. Try clearing the search or choosing another category.
+                  </p>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    style={{ marginTop: 12 }}
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSelectedCategory('all');
+                    }}
+                  >
+                    Reset Filters
+                  </button>
+                </div>
+              ) : (
+                <div className="app-grid">
+                  {filteredApps.map((app) => (
+                    <AppCard key={app.id} app={app} onOpen={openApp} />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* CATEGORIES VIEW */}
+          {route.view === 'categories' && (
+            <div>
+              <div className="section-head" style={{ marginTop: 0 }}>
+                <h1 className="section-title">
+                  Browse Categories <span className="count-pill">{CATEGORIES.length}</span>
+                </h1>
+              </div>
+              <div className="cat-grid">
+                {CATEGORIES.map((cat) => {
+                  const count = store.apps.filter((a) => a.category === cat.id).length;
+                  return (
+                    <div
+                      key={cat.id}
+                      className="cat-card"
+                      onClick={() => {
+                        setSelectedCategory(cat.id);
+                        navigate('apps');
+                      }}
+                    >
+                      <div className="cat-icon-wrap" style={{ background: cat.color }}>
+                        <CategoryIcon name={cat.icon} size={22} />
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: 15 }}>{cat.name}</div>
+                        <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                          {count} {count === 1 ? 'app' : 'apps'}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* TRENDING VIEW */}
+          {route.view === 'trending' && (
+            <div>
+              <div className="section-head" style={{ marginTop: 0 }}>
+                <h1 className="section-title">
+                  <Flame size={22} color="#f97316" /> Trending APKs
+                </h1>
+              </div>
+              <div className="app-grid">
+                {trendingApps.map((app) => (
+                  <AppCard key={app.id} app={app} onOpen={openApp} />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TOP RATED VIEW */}
+          {route.view === 'toprated' && (
+            <div>
+              <div className="section-head" style={{ marginTop: 0 }}>
+                <h1 className="section-title">
+                  <Trophy size={22} color="#f59e0b" /> Top Rated APKs
+                </h1>
+              </div>
+              <div className="app-grid">
+                {topRatedApps.map((app) => (
+                  <AppCard key={app.id} app={app} onOpen={openApp} />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* APP DETAILS VIEW */}
+          {route.view === 'details' && (
+            <AppDetailsView
+              app={activeApp}
+              reviews={activeApp ? store.reviews[activeApp.id] : {}}
+              user={user}
+              onBack={() => navigate('home')}
+              onOpenAuth={() => setAuthModalOpen(true)}
+              onToast={showToast}
+            />
+          )}
+
+          {/* SUBMIT APK VIEW */}
+          {route.view === 'submit' && (
+            <SubmitAppView
+              user={user}
+              onOpenAuth={() => setAuthModalOpen(true)}
+              onSuccess={() => navigate('dev')}
+              onToast={showToast}
+            />
+          )}
+
+          {/* DEVELOPER PORTAL VIEW */}
+          {route.view === 'dev' && (
+            <DeveloperPortalView
+              user={user}
+              apps={store.apps}
+              submissions={store.submissions}
+              downloadsDaily={store.downloadsDaily}
+              onOpenAuth={() => setAuthModalOpen(true)}
+              onNavigate={navigate}
+              onOpenApp={openApp}
+              onToast={showToast}
+            />
+          )}
+
+          {/* ADMIN PANEL VIEW */}
+          {route.view === 'admin' && (
+            <AdminPanelView
+              isAdmin={isAdmin}
+              apps={store.apps}
+              submissions={store.submissions}
+              settings={store.settings}
+              onToast={showToast}
+            />
+          )}
+
+          {/* HOW TO INSTALL VIEW */}
+          {route.view === 'howto' && (
+            <div className="details-card">
+              <h1 style={{ fontSize: 24, fontWeight: 800, marginBottom: 14 }}>
+                How to Safely Install APKs from {STORE_INFO.name}
+              </h1>
+              <ol style={{ paddingLeft: 20, display: 'grid', gap: 12, color: 'var(--text-muted)', fontSize: 14.5 }}>
+                <li>
+                  <strong style={{ color: 'var(--text)' }}>Check the VirusTotal Badge:</strong> Every
+                  app on {STORE_INFO.name} is scanned via VirusTotal v3 and manually reviewed by an
+                  admin before going live.
+                </li>
+                <li>
+                  <strong style={{ color: 'var(--text)' }}>Download the APK:</strong> Tap the{' '}
+                  <code>DOWNLOAD APK</code> button on the app page. Files are served directly from
+                  GitHub Releases.
+                </li>
+                <li>
+                  <strong style={{ color: 'var(--text)' }}>Allow Unknown Sources (One-Time):</strong>{' '}
+                  Open the downloaded file; if Android prompts, tap <em>Settings → Allow from this source</em>.
+                </li>
+                <li>
+                  <strong style={{ color: 'var(--text)' }}>Install & Enjoy:</strong> Tap Install and
+                  launch your app. Leave a rating to help indie developers grow!
+                </li>
+              </ol>
+            </div>
+          )}
+
+          {/* PROFILE VIEW */}
+          {route.view === 'profile' && (
+            <div className="details-card">
+              <h1 style={{ fontSize: 22, fontWeight: 800, marginBottom: 12 }}>Account & Preferences</h1>
+              {user ? (
+                <div style={{ display: 'grid', gap: 12 }}>
+                  <p>
+                    <strong>Name:</strong> {user.displayName}
+                  </p>
+                  <p>
+                    <strong>Email:</strong> {user.email}
+                  </p>
+                  <p>
+                    <strong>Role:</strong> {isAdmin ? 'Administrator' : 'Developer / Member'}
+                  </p>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 8 }}>
+                    <button className="btn btn-primary btn-sm" onClick={() => navigate('dev')}>
+                      Open Dev Studio
+                    </button>
+                    {isAdmin && (
+                      <button className="btn btn-secondary btn-sm" onClick={() => navigate('admin')}>
+                        Open Admin Panel
+                      </button>
+                    )}
+                    <button className="btn btn-danger btn-sm" onClick={handleLogout}>
+                      <LogOut size={15} /> Sign Out
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <p style={{ color: 'var(--text-muted)', marginBottom: 14 }}>
+                    Sign in to upload your APKs, post reviews, and access Developer Studio.
+                  </p>
+                  <button className="btn btn-primary" onClick={() => setAuthModalOpen(true)}>
+                    <LogIn size={16} /> Login / Sign Up
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </main>
+
+        <footer className="site-footer">
+          <strong>{STORE_INFO.name}</strong> • Developed by{' '}
+          <strong>{STORE_INFO.developer}</strong> • Powered by React, Firebase, GitHub Releases &
+          VirusTotal
+        </footer>
+      </div>
+
+      {/* Mobile Bottom Nav */}
+      <nav className="mobile-nav" aria-label="Mobile Navigation">
+        <button className={route.view === 'home' ? 'active' : ''} onClick={() => navigate('home')}>
+          <Home size={20} /> Home
+        </button>
+        <button className={route.view === 'apps' ? 'active' : ''} onClick={() => navigate('apps')}>
+          <LayoutGrid size={20} /> Apps
+        </button>
+        <button className={route.view === 'submit' ? 'active' : ''} onClick={() => navigate('submit')}>
+          <UploadCloud size={20} /> Upload
+        </button>
+        <button className={route.view === 'dev' ? 'active' : ''} onClick={() => navigate('dev')}>
+          <BarChart3 size={20} /> Studio
+        </button>
+        {isAdmin ? (
+          <button className={route.view === 'admin' ? 'active' : ''} onClick={() => navigate('admin')}>
+            <ShieldCheck size={20} /> Admin
+          </button>
+        ) : (
+          <button className={route.view === 'categories' ? 'active' : ''} onClick={() => navigate('categories')}>
+            <Compass size={20} /> Topics
+          </button>
+        )}
+      </nav>
+
+      {authModalOpen && (
+        <AuthModal
+          onClose={() => setAuthModalOpen(false)}
+          onAuthSuccess={(u) => setUser(u)}
+          onToast={showToast}
+        />
+      )}
+
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  );
+}
