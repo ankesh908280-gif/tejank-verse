@@ -1,3 +1,4 @@
+```javascript
 import { initializeApp, getApps } from 'firebase/app';
 import {
   getAuth,
@@ -349,33 +350,70 @@ export async function uploadAndSubmitApp(payload, user, onProgress) {
     return sub;
   }
 
-  // LIVE PRODUCTION MODE: Upload via Cloudflare Worker -> GitHub Releases + VirusTotal
+  // LIVE PRODUCTION MODE (V2 Streaming: uploads 1 file at a time — zero Worker RAM crash!)
   const idToken = await fbAuth.currentUser.getIdToken();
-  const formData = new FormData();
-  formData.append('apk', apkFile);
-  if (iconFile) formData.append('icon', iconFile);
-  (screenshotFiles || []).forEach((file, idx) => {
-    formData.append(`screenshot_${idx}`, file);
-  });
-  formData.append('slug', slug);
-  formData.append('version', version.trim());
-  formData.append('sha256', sha256);
 
-  onProgress?.(40, 'Uploading APK to GitHub Releases via Worker...');
-  const res = await fetch(`${WORKER_URL}/upload-app`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${idToken}` },
-    body: formData
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(errText || 'Upload failed on Cloudflare Worker');
+  async function uploadSingleFile(file, fileName) {
+    const res = await fetch(`${WORKER_URL}/upload-asset`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        'Content-Type': file.type || 'application/octet-stream',
+        'X-File-Name': fileName,
+        'X-File-Type': file.type || 'application/octet-stream',
+        'X-File-Size': String(file.size)
+      },
+      body: file
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || `Failed to upload ${fileName}`);
+    }
+    const json = await res.json();
+    return json.url;
   }
 
-  onProgress?.(85, 'Saving VirusTotal report & submission to Firebase...');
-  const result = await res.json();
+  onProgress?.(25, `Uploading APK (${sizeMB} MB) to GitHub Releases...`);
+  const apkUrl = await uploadSingleFile(apkFile, `${slug}.apk`);
 
+  let iconUrl = '';
+  if (iconFile) {
+    onProgress?.(55, 'Uploading app icon...');
+    iconUrl = await uploadSingleFile(iconFile, `${slug}-icon-${iconFile.name}`);
+  }
+
+  const screenshotUrls = [];
+  const shots = screenshotFiles || [];
+  for (let i = 0; i < shots.length; i += 1) {
+    const pct = 62 + Math.round(((i + 1) / Math.max(shots.length, 1)) * 18);
+    onProgress?.(pct, `Uploading screenshot ${i + 1}/${shots.length}...`);
+    const shotUrl = await uploadSingleFile(shots[i], `${slug}-shot-${i}-${shots[i].name}`);
+    screenshotUrls.push(shotUrl);
+  }
+
+  onProgress?.(85, 'Checking VirusTotal v3 report...');
+  let vtData = {
+    vtStatus: 'scanning',
+    vtStats: { malicious: 0, suspicious: 0, harmless: 0, undetected: 0, total: 0 },
+    vtReportUrl: `https://www.virustotal.com/gui/file/${sha256}`
+  };
+  try {
+    const vtRes = await fetch(`${WORKER_URL}/vt-check`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ sha256 })
+    });
+    if (vtRes.ok) {
+      vtData = await vtRes.json();
+    }
+  } catch {
+    // Non-blocking: admin can still inspect full VT report from Admin Panel
+  }
+
+  onProgress?.(94, 'Saving submission to Firebase...');
   const newRef = push(ref(fbDb, 'submissions'));
   const subData = {
     slug,
@@ -390,15 +428,15 @@ export async function uploadAndSubmitApp(payload, user, onProgress) {
     tagline: tagline.trim(),
     description: description.trim(),
     whatsNew: whatsNew.trim() || 'Initial release on Tejank Verse.',
-    iconUrl: result.iconUrl || '',
-    screenshots: result.screenshotUrls || [],
+    iconUrl,
+    screenshots: screenshotUrls,
     youtubeUrl: youtubeUrl.trim(),
-    downloadUrl: result.apkUrl,
-    sha256: result.sha256 || sha256,
-    vtStatus: result.vtStatus || 'scanning',
-    vtStats: result.vtStats || { malicious: 0, suspicious: 0, harmless: 0, undetected: 0, total: 0 },
-    vtAnalysisId: result.vtAnalysisId || '',
-    vtReportUrl: result.vtReportUrl || `https://www.virustotal.com/gui/file/${sha256}`,
+    downloadUrl: apkUrl,
+    sha256,
+    vtStatus: vtData.vtStatus || 'scanning',
+    vtStats: vtData.vtStats || { malicious: 0, suspicious: 0, harmless: 0, undetected: 0, total: 0 },
+    vtAnalysisId: '',
+    vtReportUrl: vtData.vtReportUrl || `https://www.virustotal.com/gui/file/${sha256}`,
     status: 'pending',
     adminNote: '',
     submittedAt: new Date().toISOString()
@@ -550,3 +588,4 @@ export async function saveSiteSettings(settings) {
   }
   await update(ref(fbDb, 'settings'), settings);
 }
+```
