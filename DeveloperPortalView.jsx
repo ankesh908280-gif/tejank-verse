@@ -1,7 +1,7 @@
 import React from 'react';
 import { BarChart3, Clock, CheckCircle2, XCircle, Trash2, UploadCloud } from 'lucide-react';
-import { formatCount, formatSizeMB } from '../utils/helpers';
-import { deleteSubmission } from '../services/storeService';
+import { formatCount, formatSizeMB } from './helpers';
+import { deleteSubmission } from './storeService';
 
 export default function DeveloperPortalView({
   user,

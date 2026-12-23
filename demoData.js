@@ -1,4 +1,4 @@
-import { makeSvgIcon, makeSvgScreenshot } from '../utils/helpers';
+import { makeSvgIcon, makeSvgScreenshot } from './helpers';
 
 export const DEMO_USERS = {
   admin: {

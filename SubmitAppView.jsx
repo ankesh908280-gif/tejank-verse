@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { UploadCloud, ShieldCheck, AlertTriangle, CheckCircle2 } from 'lucide-react';
-import { CATEGORIES, STORE_INFO } from '../config';
-import { uploadAndSubmitApp } from '../services/storeService';
-import { formatSizeMB } from '../utils/helpers';
+import { CATEGORIES, STORE_INFO } from './config';
+import { uploadAndSubmitApp } from './storeService';
+import { formatSizeMB } from './helpers';
 
 export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) {
   const [name, setName] = useState('');

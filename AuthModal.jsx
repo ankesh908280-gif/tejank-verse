@@ -6,7 +6,7 @@ import {
   loginWithEmail,
   registerWithEmail,
   switchDemoRole
-} from '../services/storeService';
+} from './storeService';
 
 export default function AuthModal({ onClose, onAuthSuccess, onToast }) {
   const [mode, setMode] = useState('login');

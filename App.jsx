@@ -25,15 +25,15 @@ import {
   isDemoMode,
   switchDemoRole,
   logoutUser
-} from './services/storeService';
-import { formatCount } from './utils/helpers';
-import AppCard from './components/AppCard';
-import CategoryIcon from './components/CategoryIcon';
-import AuthModal from './components/AuthModal';
-import AppDetailsView from './views/AppDetailsView';
-import SubmitAppView from './views/SubmitAppView';
-import DeveloperPortalView from './views/DeveloperPortalView';
-import AdminPanelView from './views/AdminPanelView';
+} from './storeService';
+import { formatCount } from './helpers';
+import AppCard from './AppCard';
+import CategoryIcon from './CategoryIcon';
+import AuthModal from './AuthModal';
+import AppDetailsView from './AppDetailsView';
+import SubmitAppView from './SubmitAppView';
+import DeveloperPortalView from './DeveloperPortalView';
+import AdminPanelView from './AdminPanelView';
 
 function parseHash() {
   const raw = (window.location.hash || '#home').replace(/^#/, '');

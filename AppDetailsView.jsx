@@ -9,14 +9,14 @@ import {
   CheckCircle2,
   X
 } from 'lucide-react';
-import { CATEGORIES } from '../config';
+import { CATEGORIES } from './config';
 import {
   formatCount,
   formatSizeMB,
   getOptimizedImage,
   extractYoutubeId
-} from '../utils/helpers';
-import { recordDownload, submitReview, isDemoMode } from '../services/storeService';
+} from './helpers';
+import { recordDownload, submitReview, isDemoMode } from './storeService';
 
 export default function AppDetailsView({
   app,

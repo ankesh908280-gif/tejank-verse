@@ -25,7 +25,7 @@ import {
   IS_DEMO_MODE,
   WORKER_URL,
   ADMIN_EMAILS
-} from '../config';
+} from './config';
 import {
   DEMO_USERS,
   INITIAL_DEMO_APPS,
@@ -33,8 +33,8 @@ import {
   INITIAL_DEMO_REVIEWS,
   INITIAL_DEMO_DAILY,
   INITIAL_DEMO_SETTINGS
-} from '../data/demoData';
-import { computeFileSha256, getTodayKey, slugify, makeSvgIcon } from '../utils/helpers';
+} from './demoData';
+import { computeFileSha256, getTodayKey, slugify, makeSvgIcon } from './helpers';
 
 const STORAGE_KEY = 'tejank_verse_demo_state_v1';
 

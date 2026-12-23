@@ -18,8 +18,8 @@ import {
   toggleAppFlag,
   deleteLiveApp,
   saveSiteSettings
-} from '../services/storeService';
-import { formatCount, formatSizeMB } from '../utils/helpers';
+} from './storeService';
+import { formatCount, formatSizeMB } from './helpers';
 
 export default function AdminPanelView({
   isAdmin,

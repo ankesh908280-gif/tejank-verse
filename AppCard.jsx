@@ -1,6 +1,6 @@
 import React from 'react';
 import { Star, ShieldCheck, Download } from 'lucide-react';
-import { formatCount, formatSizeMB, getOptimizedImage } from '../utils/helpers';
+import { formatCount, formatSizeMB, getOptimizedImage } from './helpers';
 
 export default function AppCard({ app, onOpen }) {
   return (
