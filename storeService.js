@@ -1,4 +1,4 @@
-```javascript
+javascript
 import { initializeApp, getApps } from 'firebase/app';
 import {
   getAuth,
@@ -588,4 +588,3 @@ export async function saveSiteSettings(settings) {
   }
   await update(ref(fbDb, 'settings'), settings);
 }
-```
