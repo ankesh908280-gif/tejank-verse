@@ -423,13 +423,15 @@ export async function uploadAndSubmitApp(payload, user, onProgress) {
     youtubeUrl,
     apkFile,
     iconFile,
-    screenshotFiles
+    screenshotFiles,
+    editingApp = null
   } = payload;
 
-  onProgress?.(6, 'Calculating APK SHA-256 checksum...', { step: 0 });
-  const sha256 = await computeFileSha256(apkFile);
-  const sizeMB = Number((apkFile.size / (1024 * 1024)).toFixed(2));
-  const slug = `${slugify(name)}-${Date.now().toString(36).slice(-4)}`;
+  const isUpdate = Boolean(editingApp && editingApp.id);
+  onProgress?.(6, apkFile ? 'Calculating APK SHA-256 checksum...' : 'Preparing app update...', { step: 0 });
+  const sha256 = apkFile ? await computeFileSha256(apkFile) : (editingApp?.sha256 || '');
+  const sizeMB = apkFile ? Number((apkFile.size / (1024 * 1024)).toFixed(2)) : Number(editingApp?.sizeMB || 0);
+  const slug = isUpdate ? (editingApp.slug || editingApp.id) : `${slugify(name)}-${Date.now().toString(36).slice(-4)}`;
 
   if (IS_DEMO_MODE) {
     onProgress?.(45, 'Uploading APK & assets to GitHub Releases (Demo)...', { step: 1 });
@@ -480,29 +482,33 @@ export async function uploadAndSubmitApp(payload, user, onProgress) {
 
   const idToken = await fbAuth.currentUser.getIdToken(true);
 
-  onProgress?.(12, `Uploading APK (0.00 / ${sizeMB.toFixed(2)} MB)...`, {
-    step: 1,
-    loadedMB: 0,
-    totalMB: sizeMB,
-    speedMBps: 0
-  });
+  let apkUrl = editingApp?.downloadUrl || '';
+  if (apkFile) {
+    onProgress?.(12, `Uploading APK (0.00 / ${sizeMB.toFixed(2)} MB)...`, {
+      step: 1,
+      loadedMB: 0,
+      totalMB: sizeMB,
+      speedMBps: 0
+    });
+    apkUrl = await uploadFileWithXhr(
+      `${WORKER_URL}/upload-asset`,
+      apkFile,
+      `${slug}-v${slugify(version)}.apk`,
+      idToken,
+      ({ fraction, loadedMB, totalMB, speedMBps }) => {
+        const pct = Math.min(70, Math.round(12 + fraction * 58));
+        const label =
+          fraction >= 0.99
+            ? `Finalizing APK on GitHub Releases (${totalMB.toFixed(2)} MB)...`
+            : `Uploading APK (${loadedMB.toFixed(2)} / ${totalMB.toFixed(2)} MB)...`;
+        onProgress?.(pct, label, { step: 1, loadedMB, totalMB, speedMBps });
+      }
+    );
+  } else {
+    onProgress?.(65, 'Keeping existing verified APK...', { step: 1 });
+  }
 
-  const apkUrl = await uploadFileWithXhr(
-    `${WORKER_URL}/upload-asset`,
-    apkFile,
-    `${slug}.apk`,
-    idToken,
-    ({ fraction, loadedMB, totalMB, speedMBps }) => {
-      const pct = Math.min(70, Math.round(12 + fraction * 58));
-      const label =
-        fraction >= 0.99
-          ? `Finalizing APK on GitHub Releases (${totalMB.toFixed(2)} MB)...`
-          : `Uploading APK (${loadedMB.toFixed(2)} / ${totalMB.toFixed(2)} MB)...`;
-      onProgress?.(pct, label, { step: 1, loadedMB, totalMB, speedMBps });
-    }
-  );
-
-  let iconUrl = '';
+  let iconUrl = editingApp?.iconUrl || '';
   if (iconFile) {
     onProgress?.(73, 'Uploading app icon...', { step: 2 });
     iconUrl = await uploadFileWithXhr(
@@ -516,8 +522,8 @@ export async function uploadAndSubmitApp(payload, user, onProgress) {
     );
   }
 
-  const screenshotUrls = [];
   const shots = screenshotFiles || [];
+  let screenshotUrls = shots.length > 0 ? [] : (editingApp?.screenshots || []);
   for (let i = 0; i < shots.length; i += 1) {
     const basePct = 77 + Math.round((i / Math.max(shots.length, 1)) * 11);
     onProgress?.(basePct, `Uploading screenshot ${i + 1} of ${shots.length}...`, { step: 2 });
@@ -576,6 +582,8 @@ export async function uploadAndSubmitApp(payload, user, onProgress) {
     vtStats: vtData.vtStats || { malicious: 0, suspicious: 0, harmless: 0, undetected: 0, total: 0 },
     vtAnalysisId: '',
     vtReportUrl: vtData.vtReportUrl || `https://www.virustotal.com/gui/file/${sha256}`,
+    isUpdate,
+    targetAppId: isUpdate ? editingApp.id : '',
     status: 'pending',
     adminNote: '',
     submittedAt: new Date().toISOString()
@@ -620,7 +628,7 @@ export async function refreshVirusTotalReport(submission) {
 
 export async function approveSubmission(submission) {
   const now = new Date().toISOString();
-  const appPayload = {
+  const updateFields = {
     slug: submission.slug,
     name: submission.name,
     packageName: submission.packageName,
@@ -641,34 +649,55 @@ export async function approveSubmission(submission) {
     vtStatus: submission.vtStatus || 'clean',
     vtStats: submission.vtStats || { malicious: 0, suspicious: 0, harmless: 0, undetected: 0, total: 0 },
     vtReportUrl: submission.vtReportUrl || '',
-    downloads: 0,
-    ratingAvg: 0,
-    ratingCount: 0,
-    featured: false,
-    trending: false,
-    createdAt: now,
     updatedAt: now
   };
 
+  const isUpdate = Boolean(submission.isUpdate && submission.targetAppId);
+  const targetId = isUpdate ? submission.targetAppId : submission.slug;
+
   if (IS_DEMO_MODE) {
-    const newApp = { id: submission.slug, ...appPayload };
     const nextSubs = demoState.submissions.map((s) =>
-      s.id === submission.id ? { ...s, status: 'approved', adminNote: 'Approved & Live!' } : s
+      s.id === submission.id
+        ? { ...s, status: 'approved', adminNote: isUpdate ? 'Update Approved & Live!' : 'Approved & Live!' }
+        : s
     );
-    saveDemoState({
-      ...demoState,
-      apps: [newApp, ...demoState.apps],
-      submissions: nextSubs
-    });
-    return newApp;
+    const nextApps = isUpdate
+      ? demoState.apps.map((a) => (a.id === targetId ? { ...a, ...updateFields } : a))
+      : [
+          {
+            id: targetId,
+            ...updateFields,
+            downloads: 0,
+            ratingAvg: 0,
+            ratingCount: 0,
+            featured: false,
+            trending: false,
+            createdAt: now
+          },
+          ...demoState.apps
+        ];
+    saveDemoState({ ...demoState, apps: nextApps, submissions: nextSubs });
+    return { id: targetId, ...updateFields };
   }
 
-  await set(ref(fbDb, `apps/${submission.slug}`), appPayload);
+  if (isUpdate) {
+    await update(ref(fbDb, `apps/${targetId}`), updateFields);
+  } else {
+    await set(ref(fbDb, `apps/${targetId}`), {
+      ...updateFields,
+      downloads: 0,
+      ratingAvg: 0,
+      ratingCount: 0,
+      featured: false,
+      trending: false,
+      createdAt: now
+    });
+  }
   await update(ref(fbDb, `submissions/${submission.id}`), {
     status: 'approved',
-    adminNote: 'Approved & Published'
+    adminNote: isUpdate ? 'Update Approved & Published' : 'Approved & Published'
   });
-  return { id: submission.slug, ...appPayload };
+  return { id: targetId, ...updateFields };
 }
 
 export async function rejectSubmission(submissionId, reason) {

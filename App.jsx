@@ -1,22 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Home,
-  LayoutGrid,
-  Search,
-  Compass,
-  Flame,
-  Trophy,
-  UploadCloud,
-  BarChart3,
-  ShieldCheck,
-  HelpCircle,
-  Sun,
-  Moon,
-  LogIn,
-  LogOut,
-  User,
-  Megaphone
-} from 'lucide-react';
 import { CATEGORIES, STORE_INFO } from './config';
 import {
   subscribeStoreData,
@@ -24,7 +6,8 @@ import {
   checkIsAdmin,
   isDemoMode,
   switchDemoRole,
-  logoutUser
+  logoutUser,
+  getSavedProfile
 } from './storeService';
 import { formatCount } from './helpers';
 import AppCard from './AppCard';
@@ -35,9 +18,11 @@ import SubmitAppView from './SubmitAppView';
 import DeveloperPortalView from './DeveloperPortalView';
 import AdminPanelView from './AdminPanelView';
 import ProfileView, { UserAvatar } from './ProfileView';
-import { getSavedProfile } from './storeService';
 import brandLogoImg from './brand-logo.webp';
 import heroBannerImg from './hero-banner.webp';
+import emptyStateImg from './empty-state.webp';
+
+const SAVED_APPS_KEY = 'tejank_verse_saved_apps_v1';
 
 function parseHash() {
   const raw = (window.location.hash || '#home').replace(/^#/, '');
@@ -85,8 +70,19 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [sortBy, setSortBy] = useState('latest');
+  const [editingApp, setEditingApp] = useState(null);
+  const [savedAppIds, setSavedAppIds] = useState(() => {
+    try {
+      const raw = localStorage.getItem(SAVED_APPS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const [toast, setToast] = useState('');
 
   useEffect(() => {
@@ -116,6 +112,9 @@ export default function App() {
   }
 
   function navigate(view, slug = '') {
+    if (view !== 'submit') {
+      setEditingApp(null);
+    }
     const nextHash =
       view === 'details' && slug
         ? `#app/${slug}`
@@ -131,7 +130,41 @@ export default function App() {
   }
 
   function openApp(app) {
+    setMobileSearchOpen(false);
     navigate('details', app.slug || app.id);
+  }
+
+  function handleEditApp(app) {
+    setEditingApp(app);
+    const nextHash = '#submit';
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    } else {
+      setRoute({ view: 'submit', slug: '' });
+    }
+    window.scrollTo?.({ top: 0, behavior: 'smooth' });
+  }
+
+  function toggleSaveApp(appId) {
+    if (!appId) return;
+    setSavedAppIds((prev) => {
+      const exists = prev.includes(appId);
+      const next = exists ? prev.filter((id) => id !== appId) : [appId, ...prev];
+      try {
+        localStorage.setItem(SAVED_APPS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      showToast(exists ? 'Removed from Saved Apps' : 'Saved to your Profile');
+      return next;
+    });
+  }
+
+  function handleSearchChange(val) {
+    setSearchQuery(val);
+    if (route.view !== 'search' && val.trim()) {
+      navigate('search');
+    }
   }
 
   const isAdmin = checkIsAdmin(user, store.admins);
@@ -143,7 +176,7 @@ export default function App() {
   );
 
   const topRatedApps = useMemo(
-    () => [...store.apps].sort((a, b) => (b.ratingAvg || 0) - (a.ratingAvg || 0)).slice(0, 6),
+    () => [...store.apps].sort((a, b) => (b.ratingAvg || 0) - (a.ratingAvg || 0)).slice(0, 10),
     [store.apps]
   );
 
@@ -151,7 +184,7 @@ export default function App() {
     () =>
       [...store.apps]
         .sort((a, b) => (b.trending ? 1 : 0) - (a.trending ? 1 : 0) || (b.downloads || 0) - (a.downloads || 0))
-        .slice(0, 6),
+        .slice(0, 10),
     [store.apps]
   );
 
@@ -204,42 +237,48 @@ export default function App() {
 
         <div className="nav-group-label">Discover</div>
         <button className={`nav-item ${route.view === 'home' ? 'active' : ''}`} onClick={() => navigate('home')}>
-          <Home size={18} /> Home
+          <i className="fa-solid fa-house nav-fa" /> Home
         </button>
         <button className={`nav-item ${route.view === 'apps' ? 'active' : ''}`} onClick={() => navigate('apps')}>
-          <LayoutGrid size={18} /> All Apps
+          <i className="fa-solid fa-grip nav-fa" /> All Apps
           <span className="nav-badge">{store.apps.length}</span>
         </button>
         <button className={`nav-item ${route.view === 'categories' ? 'active' : ''}`} onClick={() => navigate('categories')}>
-          <Compass size={18} /> Categories
+          <i className="fa-solid fa-compass nav-fa" /> Categories
         </button>
         <button className={`nav-item ${route.view === 'trending' ? 'active' : ''}`} onClick={() => navigate('trending')}>
-          <Flame size={18} /> Trending
+          <i className="fa-solid fa-fire nav-fa" /> Trending
         </button>
         <button className={`nav-item ${route.view === 'toprated' ? 'active' : ''}`} onClick={() => navigate('toprated')}>
-          <Trophy size={18} /> Top Rated
+          <i className="fa-solid fa-trophy nav-fa" /> Top Rated
         </button>
 
         <div className="nav-group-label">Developers</div>
-        <button className={`nav-item ${route.view === 'submit' ? 'active' : ''}`} onClick={() => navigate('submit')}>
-          <UploadCloud size={18} /> Upload APK
+        <button
+          className={`nav-item ${route.view === 'submit' ? 'active' : ''}`}
+          onClick={() => {
+            setEditingApp(null);
+            navigate('submit');
+          }}
+        >
+          <i className="fa-solid fa-cloud-arrow-up nav-fa" /> Upload APK
         </button>
         <button className={`nav-item ${route.view === 'dev' ? 'active' : ''}`} onClick={() => navigate('dev')}>
-          <BarChart3 size={18} /> Dev Studio
+          <i className="fa-solid fa-chart-column nav-fa" /> Dev Studio
         </button>
         {isAdmin && (
           <button className={`nav-item ${route.view === 'admin' ? 'active' : ''}`} onClick={() => navigate('admin')}>
-            <ShieldCheck size={18} /> Admin Panel
+            <i className="fa-solid fa-shield-halved nav-fa" /> Admin Panel
             {pendingCount > 0 && <span className="nav-badge warn">{pendingCount}</span>}
           </button>
         )}
 
         <div className="nav-group-label">More</div>
         <button className={`nav-item ${route.view === 'howto' ? 'active' : ''}`} onClick={() => navigate('howto')}>
-          <HelpCircle size={18} /> How to Install
+          <i className="fa-solid fa-circle-question nav-fa" /> How to Install
         </button>
         <button className={`nav-item ${route.view === 'profile' ? 'active' : ''}`} onClick={() => navigate('profile')}>
-          <User size={18} /> Profile
+          <i className="fa-solid fa-user nav-fa" /> Profile
         </button>
 
         <div className="sidebar-footer">
@@ -247,16 +286,16 @@ export default function App() {
             className="nav-item"
             onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           >
-            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-            {theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            <i className={`fa-solid ${theme === 'dark' ? 'fa-sun' : 'fa-moon'} nav-fa`} />
+            {theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
           </button>
           {user ? (
             <button className="nav-item" onClick={handleLogout}>
-              <LogOut size={18} /> Sign Out
+              <i className="fa-solid fa-right-from-bracket nav-fa" /> Sign Out
             </button>
           ) : (
             <button className="btn btn-primary" onClick={() => setAuthModalOpen(true)}>
-              <LogIn size={16} /> Login / Sign Up
+              <i className="fa-solid fa-right-to-bracket" /> Login / Sign Up
             </button>
           )}
         </div>
@@ -266,53 +305,96 @@ export default function App() {
       <div className="main-area">
         <header className="topbar">
           <div className="mobile-brand" onClick={() => navigate('home')}>
-            <img src={brandLogoImg} alt="Tejank Verse" className="brand-logo-img" style={{ width: 32, height: 32, borderRadius: 9 }} />
+            <img
+              src={brandLogoImg}
+              alt="Tejank Verse"
+              className="brand-logo-img"
+              style={{ width: 32, height: 32, borderRadius: 9 }}
+            />
             <span>{STORE_INFO.name}</span>
           </div>
 
           <div className="topbar-search">
-            <Search size={16} color="var(--text-muted)" />
+            <i className="fa-solid fa-magnifying-glass" style={{ fontSize: 14, color: 'var(--text-muted)' }} />
             <input
               type="search"
               placeholder="Search apps, games, developers..."
               value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                if (route.view !== 'search' && e.target.value.trim()) {
-                  navigate('search');
-                }
-              }}
+              onChange={(e) => handleSearchChange(e.target.value)}
               aria-label="Search apps"
             />
           </div>
 
           <div className="topbar-actions">
             <button
+              className="icon-btn mobile-search-btn"
+              onClick={() => setMobileSearchOpen((o) => !o)}
+              aria-label="Search apps"
+              title="Search apps"
+            >
+              <i className={`fa-solid ${mobileSearchOpen ? 'fa-xmark' : 'fa-magnifying-glass'}`} />
+            </button>
+
+            <button
               className="icon-btn"
               onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
               aria-label="Toggle theme"
               title="Toggle Light/Dark theme"
             >
-              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+              <i className={`fa-solid ${theme === 'dark' ? 'fa-sun' : 'fa-moon'}`} />
             </button>
 
             {user ? (
-              <button className="btn btn-secondary btn-sm" style={{ paddingLeft: 6 }} onClick={() => navigate('profile')}>
-                <UserAvatar profile={{ ...getSavedProfile(user.uid, user), ...(store.profiles?.[user.uid] || {}) }} size={22} />
+              <button
+                className="btn btn-secondary btn-sm btn-nowrap"
+                style={{ paddingLeft: 6 }}
+                onClick={() => navigate('profile')}
+              >
+                <UserAvatar
+                  profile={{ ...getSavedProfile(user.uid, user), ...(store.profiles?.[user.uid] || {}) }}
+                  size={22}
+                />
                 {user.displayName?.split(' ')[0] || 'Account'}
               </button>
             ) : (
-              <button className="btn btn-primary btn-sm" onClick={() => setAuthModalOpen(true)}>
-                <LogIn size={15} /> Sign In
+              <button className="btn btn-primary btn-sm btn-nowrap" onClick={() => setAuthModalOpen(true)}>
+                <i className="fa-solid fa-right-to-bracket" /> Sign In
               </button>
             )}
           </div>
         </header>
 
+        {/* Expandable Full-Width Mobile Search Bar */}
+        {mobileSearchOpen && (
+          <div className="mobile-search-bar">
+            <div className="mobile-search-input-wrap">
+              <i className="fa-solid fa-magnifying-glass" style={{ color: 'var(--text-muted)', fontSize: 14 }} />
+              <input
+                type="search"
+                autoFocus
+                placeholder="Search apps, developers, packages..."
+                value={searchQuery}
+                onChange={(e) => handleSearchChange(e.target.value)}
+                aria-label="Search apps on mobile"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="mobile-search-clear"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                >
+                  <i className="fa-solid fa-circle-xmark" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {isDemoMode() && (
           <div className="demo-bar">
             <span>
-              <strong>Preview Mode:</strong> Add Firebase & Worker keys in <code>src/config.js</code> for live data. Test roles:
+              <strong>Preview Mode:</strong> Add Firebase &amp; Worker keys in <code>config.js</code> for live data. Test roles:
             </span>
             <div className="demo-pills">
               {[
@@ -321,8 +403,7 @@ export default function App() {
                 { id: 'developer', label: 'Developer' },
                 { id: 'admin', label: 'Admin' }
               ].map((r) => {
-                const isAct =
-                  (r.id === 'guest' && !user) || (user && user.role === r.id);
+                const isAct = (r.id === 'guest' && !user) || (user && user.role === r.id);
                 return (
                   <button
                     key={r.id}
@@ -344,7 +425,7 @@ export default function App() {
 
         {store.settings?.broadcast && (
           <div className="broadcast-bar">
-            <Megaphone size={16} color="var(--accent)" style={{ flexShrink: 0 }} />
+            <i className="fa-solid fa-bullhorn" style={{ color: 'var(--accent)', flexShrink: 0 }} />
             <span>{store.settings.broadcast}</span>
           </div>
         )}
@@ -355,25 +436,33 @@ export default function App() {
             <div>
               <section className="hero-card hero-card-v3">
                 <div className="hero-content">
-                  <span className="hero-pill">✨ Indie Android App Store • Free &amp; Safe</span>
+                  <span className="hero-pill">
+                    <i className="fa-solid fa-shield-halved" /> Indie Android App Store • Free &amp; Safe
+                  </span>
                   <h1>{STORE_INFO.name}</h1>
                   <p>
                     {store.settings?.siteTagline || STORE_INFO.tagline}. Discover indie Android
                     apps or publish your own APK up to {STORE_INFO.maxApkSizeMB} MB — 100% free &amp;
-                    VirusTotal checked.
+                    security checked.
                   </p>
                   <div className="hero-actions">
                     <button className="btn hero-btn-white" onClick={() => navigate('apps')}>
-                      Explore All Apps
+                      <i className="fa-solid fa-compass" /> Explore All Apps
                     </button>
-                    <button className="btn hero-btn-glass" onClick={() => navigate('submit')}>
-                      <UploadCloud size={16} /> Publish Your APK
+                    <button
+                      className="btn hero-btn-glass"
+                      onClick={() => {
+                        setEditingApp(null);
+                        navigate('submit');
+                      }}
+                    >
+                      <i className="fa-solid fa-cloud-arrow-up" /> Publish Your APK
                     </button>
                   </div>
                   <div className="hero-stats" style={{ marginTop: 18 }}>
                     <div className="hero-stat-box">
                       <strong>{store.apps.length}</strong>
-                      <span>Verified APKs</span>
+                      <span>Verified {store.apps.length === 1 ? 'APK' : 'APKs'}</span>
                     </div>
                     <div className="hero-stat-box">
                       <strong>{formatCount(totalDownloads)}</strong>
@@ -412,50 +501,89 @@ export default function App() {
                 ))}
               </div>
 
-              {/* Top Rated */}
-              <div className="section-head">
-                <h2 className="section-title">
-                  <Trophy size={20} color="#f59e0b" /> Top Rated
-                </h2>
-                <button className="btn btn-secondary btn-sm" onClick={() => navigate('toprated')}>
-                  View All
-                </button>
-              </div>
-              <div className="app-grid">
-                {topRatedApps.slice(0, 4).map((app) => (
-                  <AppCard key={app.id} app={app} onOpen={openApp} />
-                ))}
-              </div>
+              {/* Deduplicated Home Sections: avoid repeating 1-3 apps across 3 duplicate rows */}
+              {store.apps.length <= 3 ? (
+                <>
+                  <div className="section-head">
+                    <h2 className="section-title">
+                      <i className="fa-solid fa-wand-magic-sparkles" style={{ color: 'var(--accent)' }} /> Featured &amp; Latest
+                      <span className="count-pill">
+                        {store.apps.length} {store.apps.length === 1 ? 'app' : 'apps'}
+                      </span>
+                    </h2>
+                    <button className="btn btn-secondary btn-sm btn-nowrap" onClick={() => navigate('apps')}>
+                      Browse All
+                    </button>
+                  </div>
+                  {store.apps.length === 0 ? (
+                    <div className="details-card empty-state-box" style={{ padding: 32 }}>
+                      <img src={emptyStateImg} alt="No apps yet" className="empty-state-img" />
+                      <p style={{ color: 'var(--text-muted)', marginBottom: 14 }}>
+                        No apps published yet. Be the first developer to upload an APK!
+                      </p>
+                      <button className="btn btn-primary btn-sm" onClick={() => navigate('submit')}>
+                        <i className="fa-solid fa-cloud-arrow-up" /> Upload APK
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="app-tile-grid">
+                      {store.apps.map((app) => (
+                        <AppCard key={app.id} app={app} onOpen={openApp} />
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  {/* Top Rated */}
+                  <div className="section-head">
+                    <h2 className="section-title">
+                      <i className="fa-solid fa-trophy" style={{ color: '#f59e0b' }} /> Top Rated
+                    </h2>
+                    <button className="btn btn-secondary btn-sm btn-nowrap" onClick={() => navigate('toprated')}>
+                      View All
+                    </button>
+                  </div>
+                  <div className="app-tile-grid">
+                    {topRatedApps.slice(0, 5).map((app) => (
+                      <AppCard key={app.id} app={app} onOpen={openApp} />
+                    ))}
+                  </div>
 
-              {/* Featured & Latest */}
-              <div className="section-head">
-                <h2 className="section-title">
-                  Featured & Latest <span className="count-pill">{store.apps.length} apps</span>
-                </h2>
-                <button className="btn btn-secondary btn-sm" onClick={() => navigate('apps')}>
-                  Browse All
-                </button>
-              </div>
-              <div className="app-grid">
-                {store.apps.slice(0, 8).map((app) => (
-                  <AppCard key={app.id} app={app} onOpen={openApp} />
-                ))}
-              </div>
+                  {/* Featured & Latest */}
+                  <div className="section-head">
+                    <h2 className="section-title">
+                      Featured &amp; Latest{' '}
+                      <span className="count-pill">
+                        {store.apps.length} {store.apps.length === 1 ? 'app' : 'apps'}
+                      </span>
+                    </h2>
+                    <button className="btn btn-secondary btn-sm btn-nowrap" onClick={() => navigate('apps')}>
+                      Browse All
+                    </button>
+                  </div>
+                  <div className="app-tile-grid">
+                    {store.apps.slice(0, 10).map((app) => (
+                      <AppCard key={app.id} app={app} onOpen={openApp} />
+                    ))}
+                  </div>
 
-              {/* Trending Worldwide */}
-              <div className="section-head">
-                <h2 className="section-title">
-                  <Flame size={20} color="#f97316" /> Trending Now
-                </h2>
-                <button className="btn btn-secondary btn-sm" onClick={() => navigate('trending')}>
-                  See Trending
-                </button>
-              </div>
-              <div className="app-grid">
-                {trendingApps.slice(0, 4).map((app) => (
-                  <AppCard key={app.id} app={app} onOpen={openApp} />
-                ))}
-              </div>
+                  {/* Trending Worldwide */}
+                  <div className="section-head">
+                    <h2 className="section-title">
+                      <i className="fa-solid fa-fire" style={{ color: '#f97316' }} /> Trending Now
+                    </h2>
+                    <button className="btn btn-secondary btn-sm btn-nowrap" onClick={() => navigate('trending')}>
+                      See Trending
+                    </button>
+                  </div>
+                  <div className="app-tile-grid">
+                    {trendingApps.slice(0, 5).map((app) => (
+                      <AppCard key={app.id} app={app} onOpen={openApp} />
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           )}
 
@@ -464,20 +592,22 @@ export default function App() {
             <div>
               <div className="section-head" style={{ marginTop: 0 }}>
                 <h1 className="section-title">
-                  {route.view === 'search' ? `Search Results` : 'All Android APKs'}{' '}
-                  <span className="count-pill">{filteredApps.length}</span>
+                  {route.view === 'search' ? 'Search Results' : 'All Android APKs'}{' '}
+                  <span className="count-pill">
+                    {filteredApps.length} {filteredApps.length === 1 ? 'app' : 'apps'}
+                  </span>
                 </h1>
                 <select
                   className="select"
-                  style={{ width: 'auto', minWidth: 165 }}
+                  style={{ width: 'auto', minWidth: 150 }}
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value)}
                   aria-label="Sort apps"
                 >
                   <option value="latest">Sort: Latest</option>
-                  <option value="downloads">Sort: Most Downloaded</option>
+                  <option value="downloads">Sort: Downloads</option>
                   <option value="rating">Sort: Top Rated</option>
-                  <option value="size">Sort: Smallest Size</option>
+                  <option value="size">Sort: Smallest</option>
                 </select>
               </div>
 
@@ -500,23 +630,24 @@ export default function App() {
               </div>
 
               {filteredApps.length === 0 ? (
-                <div className="details-card" style={{ textAlign: 'center', padding: 40 }}>
+                <div className="details-card empty-state-box" style={{ padding: 36 }}>
+                  <img src={emptyStateImg} alt="No apps found" className="empty-state-img" />
                   <p style={{ color: 'var(--text-muted)' }}>
                     No apps matched your filter. Try clearing the search or choosing another category.
                   </p>
                   <button
                     className="btn btn-secondary btn-sm"
-                    style={{ marginTop: 12 }}
+                    style={{ marginTop: 14 }}
                     onClick={() => {
                       setSearchQuery('');
                       setSelectedCategory('all');
                     }}
                   >
-                    Reset Filters
+                    <i className="fa-solid fa-rotate-left" /> Reset Filters
                   </button>
                 </div>
               ) : (
-                <div className="app-grid">
+                <div className="app-tile-grid">
                   {filteredApps.map((app) => (
                     <AppCard key={app.id} app={app} onOpen={openApp} />
                   ))}
@@ -566,10 +697,10 @@ export default function App() {
             <div>
               <div className="section-head" style={{ marginTop: 0 }}>
                 <h1 className="section-title">
-                  <Flame size={22} color="#f97316" /> Trending APKs
+                  <i className="fa-solid fa-fire" style={{ color: '#f97316' }} /> Trending APKs
                 </h1>
               </div>
-              <div className="app-grid">
+              <div className="app-tile-grid">
                 {trendingApps.map((app) => (
                   <AppCard key={app.id} app={app} onOpen={openApp} />
                 ))}
@@ -582,10 +713,10 @@ export default function App() {
             <div>
               <div className="section-head" style={{ marginTop: 0 }}>
                 <h1 className="section-title">
-                  <Trophy size={22} color="#f59e0b" /> Top Rated APKs
+                  <i className="fa-solid fa-trophy" style={{ color: '#f59e0b' }} /> Top Rated APKs
                 </h1>
               </div>
-              <div className="app-grid">
+              <div className="app-tile-grid">
                 {topRatedApps.map((app) => (
                   <AppCard key={app.id} app={app} onOpen={openApp} />
                 ))}
@@ -597,24 +728,36 @@ export default function App() {
           {route.view === 'details' && (
             <AppDetailsView
               app={activeApp}
+              allApps={store.apps}
               reviews={activeApp ? store.reviews[activeApp.id] : {}}
               user={user}
+              isSaved={activeApp ? savedAppIds.includes(activeApp.id) : false}
+              onToggleSave={toggleSaveApp}
               onBack={() => navigate('home')}
               onOpenAuth={() => setAuthModalOpen(true)}
               onOpenCreator={(uid, devName) => {
                 setCreatorFallbackName(devName || '');
                 navigate('creator', uid || devName || 'creator');
               }}
+              onOpenApp={openApp}
               onToast={showToast}
             />
           )}
 
-          {/* SUBMIT APK VIEW */}
+          {/* SUBMIT / UPDATE APK VIEW */}
           {route.view === 'submit' && (
             <SubmitAppView
               user={user}
+              editingApp={editingApp}
+              onCancelEdit={() => {
+                setEditingApp(null);
+                navigate('dev');
+              }}
               onOpenAuth={() => setAuthModalOpen(true)}
-              onSuccess={() => navigate('dev')}
+              onSuccess={() => {
+                setEditingApp(null);
+                navigate('dev');
+              }}
               onToast={showToast}
             />
           )}
@@ -629,6 +772,7 @@ export default function App() {
               onOpenAuth={() => setAuthModalOpen(true)}
               onNavigate={navigate}
               onOpenApp={openApp}
+              onEditApp={handleEditApp}
               onToast={showToast}
             />
           )}
@@ -647,26 +791,26 @@ export default function App() {
           {/* HOW TO INSTALL VIEW */}
           {route.view === 'howto' && (
             <div className="details-card">
-              <h1 style={{ fontSize: 24, fontWeight: 800, marginBottom: 14 }}>
+              <h1 style={{ fontSize: 22, fontWeight: 800, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 10 }}>
+                <i className="fa-solid fa-mobile-screen-button" style={{ color: 'var(--accent)' }} />
                 How to Safely Install APKs from {STORE_INFO.name}
               </h1>
               <ol style={{ paddingLeft: 20, display: 'grid', gap: 12, color: 'var(--text-muted)', fontSize: 14.5 }}>
                 <li>
-                  <strong style={{ color: 'var(--text)' }}>Check the VirusTotal Badge:</strong> Every
-                  app on {STORE_INFO.name} is scanned via VirusTotal v3 and manually reviewed by an
-                  admin before going live.
+                  <strong style={{ color: 'var(--text)' }}>Verified Security Scan:</strong> Every
+                  app on {STORE_INFO.name} is scanned for threats and manually reviewed by an admin
+                  before going live.
                 </li>
                 <li>
                   <strong style={{ color: 'var(--text)' }}>Download the APK:</strong> Tap the{' '}
-                  <code>DOWNLOAD APK</code> button on the app page. Files are served directly from
-                  GitHub Releases.
+                  <code>DOWNLOAD APK</code> button on any app page to download the verified APK file.
                 </li>
                 <li>
                   <strong style={{ color: 'var(--text)' }}>Allow Unknown Sources (One-Time):</strong>{' '}
                   Open the downloaded file; if Android prompts, tap <em>Settings → Allow from this source</em>.
                 </li>
                 <li>
-                  <strong style={{ color: 'var(--text)' }}>Install & Enjoy:</strong> Tap Install and
+                  <strong style={{ color: 'var(--text)' }}>Install &amp; Enjoy:</strong> Tap Install and
                   launch your app. Leave a rating to help indie developers grow!
                 </li>
               </ol>
@@ -679,6 +823,7 @@ export default function App() {
               user={user}
               isAdmin={isAdmin}
               apps={store.apps}
+              savedAppIds={savedAppIds}
               profiles={store.profiles}
               creatorUid={route.view === 'creator' ? route.slug : ''}
               creatorFallbackName={creatorFallbackName}
@@ -700,32 +845,37 @@ export default function App() {
 
         <footer className="site-footer">
           <strong>{STORE_INFO.name}</strong> • Developed by{' '}
-          <strong>{STORE_INFO.developer}</strong> • Powered by React, Firebase, GitHub Releases &
-          VirusTotal
+          <strong>{STORE_INFO.developer}</strong>
         </footer>
       </div>
 
       {/* Mobile Bottom Nav */}
       <nav className="mobile-nav" aria-label="Mobile Navigation">
         <button className={route.view === 'home' ? 'active' : ''} onClick={() => navigate('home')}>
-          <Home size={20} /> Home
+          <i className="fa-solid fa-house" style={{ fontSize: 18 }} /> Home
         </button>
         <button className={route.view === 'apps' ? 'active' : ''} onClick={() => navigate('apps')}>
-          <LayoutGrid size={20} /> Apps
+          <i className="fa-solid fa-grip" style={{ fontSize: 18 }} /> Apps
         </button>
-        <button className={route.view === 'submit' ? 'active' : ''} onClick={() => navigate('submit')}>
-          <UploadCloud size={20} /> Upload
+        <button
+          className={route.view === 'submit' ? 'active' : ''}
+          onClick={() => {
+            setEditingApp(null);
+            navigate('submit');
+          }}
+        >
+          <i className="fa-solid fa-cloud-arrow-up" style={{ fontSize: 18 }} /> Upload
         </button>
         <button className={route.view === 'dev' ? 'active' : ''} onClick={() => navigate('dev')}>
-          <BarChart3 size={20} /> Studio
+          <i className="fa-solid fa-chart-column" style={{ fontSize: 18 }} /> Studio
         </button>
         {isAdmin ? (
           <button className={route.view === 'admin' ? 'active' : ''} onClick={() => navigate('admin')}>
-            <ShieldCheck size={20} /> Admin
+            <i className="fa-solid fa-shield-halved" style={{ fontSize: 18 }} /> Admin
           </button>
         ) : (
           <button className={route.view === 'categories' ? 'active' : ''} onClick={() => navigate('categories')}>
-            <Compass size={20} /> Topics
+            <i className="fa-solid fa-compass" style={{ fontSize: 18 }} /> Topics
           </button>
         )}
       </nav>
@@ -738,7 +888,11 @@ export default function App() {
         />
       )}
 
-      {toast && <div className="toast" role="status">{toast}</div>}
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
     </div>
   );
 }

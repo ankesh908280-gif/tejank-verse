@@ -1,29 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import {
-  LogIn,
-  LogOut,
-  Save,
-  Sparkles,
-  Globe,
-  Github,
-  Instagram,
-  CheckCircle2,
-  ShieldCheck,
-  BarChart3,
-  ArrowLeft
-} from 'lucide-react';
 import { getSavedProfile, updateUserProfileData } from './storeService';
 import AppCard from './AppCard';
+import emptyStateImg from './empty-state.webp';
 
 export const AVATAR_PRESETS = [
-  { id: 'rocket', emoji: '🚀', bg: 'linear-gradient(135deg, #6366f1, #a855f7)' },
-  { id: 'code', emoji: '💻', bg: 'linear-gradient(135deg, #0ea5e9, #2563eb)' },
-  { id: 'fire', emoji: '🔥', bg: 'linear-gradient(135deg, #f97316, #ec4899)' },
-  { id: 'crown', emoji: '👑', bg: 'linear-gradient(135deg, #f59e0b, #ef4444)' },
-  { id: 'bolt', emoji: '⚡', bg: 'linear-gradient(135deg, #10b981, #06b6d4)' },
-  { id: 'star', emoji: '✨', bg: 'linear-gradient(135deg, #8b5cf6, #ec4899)' },
-  { id: 'game', emoji: '🎮', bg: 'linear-gradient(135deg, #ec4899, #6366f1)' },
-  { id: 'shield', emoji: '🛡️', bg: 'linear-gradient(135deg, #14b8a6, #3b82f6)' }
+  { id: 'rocket', icon: 'fa-solid fa-rocket', bg: 'linear-gradient(135deg, #6366f1, #a855f7)' },
+  { id: 'code', icon: 'fa-solid fa-code', bg: 'linear-gradient(135deg, #0ea5e9, #2563eb)' },
+  { id: 'fire', icon: 'fa-solid fa-fire', bg: 'linear-gradient(135deg, #f97316, #ec4899)' },
+  { id: 'crown', icon: 'fa-solid fa-crown', bg: 'linear-gradient(135deg, #f59e0b, #ef4444)' },
+  { id: 'bolt', icon: 'fa-solid fa-bolt', bg: 'linear-gradient(135deg, #10b981, #06b6d4)' },
+  { id: 'star', icon: 'fa-solid fa-wand-magic-sparkles', bg: 'linear-gradient(135deg, #8b5cf6, #ec4899)' },
+  { id: 'game', icon: 'fa-solid fa-gamepad', bg: 'linear-gradient(135deg, #ec4899, #6366f1)' },
+  { id: 'shield', icon: 'fa-solid fa-shield-halved', bg: 'linear-gradient(135deg, #14b8a6, #3b82f6)' }
 ];
 
 export function UserAvatar({ profile, size = 64 }) {
@@ -41,9 +29,9 @@ export function UserAvatar({ profile, size = 64 }) {
   return (
     <div
       className="profile-avatar-badge"
-      style={{ width: size, height: size, background: preset.bg, fontSize: Math.round(size * 0.46) }}
+      style={{ width: size, height: size, background: preset.bg, fontSize: Math.round(size * 0.42), color: '#fff' }}
     >
-      {preset.emoji}
+      <i className={preset.icon} />
     </div>
   );
 }
@@ -52,6 +40,7 @@ export default function ProfileView({
   user,
   isAdmin,
   apps = [],
+  savedAppIds = [],
   profiles = {},
   creatorUid = '',
   creatorFallbackName = '',
@@ -105,12 +94,13 @@ export default function ProfileView({
       (targetUid && a.developerUid === targetUid) ||
       (isPublicCreatorView && creatorFallbackName && a.developerName === creatorFallbackName)
   );
+  const savedApps = apps.filter((a) => savedAppIds.includes(a.id));
 
   if (isPublicCreatorView) {
     return (
       <div>
         <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('home')} style={{ marginBottom: 14 }}>
-          <ArrowLeft size={15} /> Back to Store
+          <i className="fa-solid fa-arrow-left" /> Back to Store
         </button>
 
         <div className="details-card profile-hero-card">
@@ -119,7 +109,9 @@ export default function ProfileView({
             <div style={{ flex: 1, minWidth: 200 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <h1 style={{ fontSize: 24, fontWeight: 800 }}>{merged.displayName}</h1>
-                <span className="count-pill">Verified Creator</span>
+                <span className="count-pill">
+                  <i className="fa-solid fa-circle-check" style={{ marginRight: 5 }} />Verified Creator
+                </span>
               </div>
               <p style={{ color: 'var(--text-muted)', fontSize: 14, marginTop: 6 }}>{merged.bio}</p>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
@@ -130,7 +122,7 @@ export default function ProfileView({
                     rel="noopener noreferrer"
                     className="btn btn-secondary btn-sm"
                   >
-                    <Instagram size={14} /> Instagram
+                    <i className="fa-brands fa-instagram" /> Instagram
                   </a>
                 )}
                 {merged.github && (
@@ -140,7 +132,7 @@ export default function ProfileView({
                     rel="noopener noreferrer"
                     className="btn btn-secondary btn-sm"
                   >
-                    <Github size={14} /> GitHub
+                    <i className="fa-brands fa-github" /> GitHub
                   </a>
                 )}
                 {merged.website && (
@@ -150,7 +142,7 @@ export default function ProfileView({
                     rel="noopener noreferrer"
                     className="btn btn-secondary btn-sm"
                   >
-                    <Globe size={14} /> Website
+                    <i className="fa-solid fa-globe" /> Website
                   </a>
                 )}
               </div>
@@ -164,11 +156,12 @@ export default function ProfileView({
           </h2>
         </div>
         {creatorApps.length === 0 ? (
-          <div className="details-card" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
-            No published apps yet from this creator.
+          <div className="details-card empty-state-box">
+            <img src={emptyStateImg} alt="No apps" className="empty-state-img" />
+            <p>No published apps yet from this creator.</p>
           </div>
         ) : (
-          <div className="app-grid">
+          <div className="app-tile-grid">
             {creatorApps.map((app) => (
               <AppCard key={app.id} app={app} onOpen={onOpenApp} />
             ))}
@@ -180,14 +173,14 @@ export default function ProfileView({
 
   if (!user) {
     return (
-      <div className="details-card" style={{ textAlign: 'center', padding: 36 }}>
-        <Sparkles size={42} color="var(--accent)" style={{ marginBottom: 10 }} />
+      <div className="details-card empty-state-box" style={{ padding: 36 }}>
+        <img src={emptyStateImg} alt="Sign in" className="empty-state-img" />
         <h1 style={{ fontSize: 22, fontWeight: 800, marginBottom: 8 }}>Customize Your Tejank Verse Profile</h1>
         <p style={{ color: 'var(--text-muted)', maxWidth: 440, margin: '0 auto 18px', fontSize: 14 }}>
           Sign in to choose your avatar, set your developer bio &amp; social links, upload APKs, and track live downloads.
         </p>
         <button className="btn btn-primary" onClick={onOpenAuth}>
-          <LogIn size={16} /> Login / Sign Up
+          <i className="fa-solid fa-right-to-bracket" /> Login / Sign Up
         </button>
       </div>
     );
@@ -219,10 +212,7 @@ export default function ProfileView({
     <div>
       <div className="details-card profile-hero-card">
         <div style={{ display: 'flex', gap: 18, alignItems: 'center', flexWrap: 'wrap' }}>
-          <UserAvatar
-            profile={{ displayName, avatarPreset, photoURL }}
-            size={78}
-          />
+          <UserAvatar profile={{ displayName, avatarPreset, photoURL }} size={78} />
           <div style={{ flex: 1, minWidth: 200 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <h1 style={{ fontSize: 23, fontWeight: 800 }}>{displayName || user.displayName}</h1>
@@ -232,24 +222,40 @@ export default function ProfileView({
             {bio && <p style={{ fontSize: 14, marginTop: 6 }}>{bio}</p>}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
               <button className="btn btn-primary btn-sm" onClick={() => onNavigate('dev')}>
-                <BarChart3 size={14} /> Open Dev Studio
+                <i className="fa-solid fa-chart-column" /> Open Dev Studio
               </button>
               {isAdmin && (
                 <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('admin')}>
-                  <ShieldCheck size={14} /> Admin Panel
+                  <i className="fa-solid fa-shield-halved" /> Admin Panel
                 </button>
               )}
               <button className="btn btn-danger btn-sm" onClick={onLogout}>
-                <LogOut size={14} /> Sign Out
+                <i className="fa-solid fa-right-from-bracket" /> Sign Out
               </button>
             </div>
           </div>
         </div>
       </div>
 
+      {savedApps.length > 0 && (
+        <div style={{ marginBottom: 18 }}>
+          <div className="section-head" style={{ marginTop: 6 }}>
+            <h2 className="section-title">
+              <i className="fa-solid fa-bookmark" style={{ color: 'var(--accent)' }} /> Saved Apps
+              <span className="count-pill">{savedApps.length}</span>
+            </h2>
+          </div>
+          <div className="app-tile-grid">
+            {savedApps.map((app) => (
+              <AppCard key={app.id} app={app} onOpen={onOpenApp} />
+            ))}
+          </div>
+        </div>
+      )}
+
       <form className="form-card" onSubmit={handleSave}>
         <h2 style={{ fontSize: 18, fontWeight: 800, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Sparkles size={18} color="var(--accent)" /> Customize Profile
+          <i className="fa-solid fa-sliders" style={{ color: 'var(--accent)' }} /> Customize Profile
         </h2>
 
         <div className="field">
@@ -260,16 +266,16 @@ export default function ProfileView({
                 key={p.id}
                 type="button"
                 className={`avatar-preset-btn ${avatarPreset === p.id && !photoURL ? 'active' : ''}`}
-                style={{ background: p.bg }}
+                style={{ background: p.bg, color: '#fff' }}
                 onClick={() => {
                   setAvatarPreset(p.id);
                   setPhotoURL('');
                 }}
                 aria-label={`Select ${p.id} avatar`}
               >
-                <span>{p.emoji}</span>
+                <i className={p.icon} />
                 {avatarPreset === p.id && !photoURL && (
-                  <CheckCircle2 size={14} className="avatar-check" />
+                  <i className="fa-solid fa-circle-check avatar-check" />
                 )}
               </button>
             ))}
@@ -312,7 +318,7 @@ export default function ProfileView({
 
         <div className="form-grid">
           <div className="field">
-            <label>Instagram Handle / URL</label>
+            <label><i className="fa-brands fa-instagram" style={{ marginRight: 6 }} />Instagram Handle / URL</label>
             <input
               className="input"
               value={instagram}
@@ -321,7 +327,7 @@ export default function ProfileView({
             />
           </div>
           <div className="field">
-            <label>GitHub Username / URL</label>
+            <label><i className="fa-brands fa-github" style={{ marginRight: 6 }} />GitHub Username / URL</label>
             <input
               className="input"
               value={github}
@@ -332,7 +338,7 @@ export default function ProfileView({
         </div>
 
         <div className="field">
-          <label>Website / Portfolio URL</label>
+          <label><i className="fa-solid fa-globe" style={{ marginRight: 6 }} />Website / Portfolio URL</label>
           <input
             className="input"
             value={website}
@@ -343,7 +349,7 @@ export default function ProfileView({
 
         <div style={{ marginTop: 14 }}>
           <button type="submit" className="btn btn-primary" disabled={saving}>
-            <Save size={16} />
+            <i className="fa-solid fa-floppy-disk" />
             {saving ? 'Saving Profile...' : 'Save Profile Changes'}
           </button>
         </div>
@@ -356,7 +362,7 @@ export default function ProfileView({
               Your Published Apps <span className="count-pill">{creatorApps.length}</span>
             </h2>
           </div>
-          <div className="app-grid">
+          <div className="app-tile-grid">
             {creatorApps.map((app) => (
               <AppCard key={app.id} app={app} onOpen={onOpenApp} />
             ))}

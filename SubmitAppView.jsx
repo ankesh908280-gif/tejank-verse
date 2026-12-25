@@ -1,26 +1,34 @@
-import React, { useState } from 'react';
-import { UploadCloud, ShieldCheck, AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
 import { CATEGORIES, STORE_INFO } from './config';
 import { uploadAndSubmitApp } from './storeService';
 import { formatSizeMB } from './helpers';
+import emptyStateImg from './empty-state.webp';
 
 const UPLOAD_STEPS = [
   'SHA-256 Checksum',
   'Streaming APK',
   'Icon & Screenshots',
-  'VirusTotal & Save'
+  'Security & Save'
 ];
 
-export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) {
-  const [name, setName] = useState('');
-  const [packageName, setPackageName] = useState('');
-  const [category, setCategory] = useState(CATEGORIES[0].id);
-  const [version, setVersion] = useState('1.0.0');
-  const [minAndroid, setMinAndroid] = useState('Android 8.0+');
-  const [tagline, setTagline] = useState('');
-  const [description, setDescription] = useState('');
-  const [whatsNew, setWhatsNew] = useState('');
-  const [youtubeUrl, setYoutubeUrl] = useState('');
+export default function SubmitAppView({
+  user,
+  editingApp = null,
+  onCancelEdit,
+  onOpenAuth,
+  onSuccess,
+  onToast
+}) {
+  const isUpdate = Boolean(editingApp && editingApp.id);
+  const [name, setName] = useState(editingApp?.name || '');
+  const [packageName, setPackageName] = useState(editingApp?.packageName || '');
+  const [category, setCategory] = useState(editingApp?.category || CATEGORIES[0].id);
+  const [version, setVersion] = useState(editingApp?.version || '1.0.0');
+  const [minAndroid, setMinAndroid] = useState(editingApp?.minAndroid || 'Android 8.0+');
+  const [tagline, setTagline] = useState(editingApp?.tagline || '');
+  const [description, setDescription] = useState(editingApp?.description || '');
+  const [whatsNew, setWhatsNew] = useState(editingApp?.whatsNew || '');
+  const [youtubeUrl, setYoutubeUrl] = useState(editingApp?.youtubeUrl || '');
   const [apkFile, setApkFile] = useState(null);
   const [iconFile, setIconFile] = useState(null);
   const [screenshotFiles, setScreenshotFiles] = useState([]);
@@ -30,19 +38,35 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
   const [statusText, setStatusText] = useState('');
   const [uploadMeta, setUploadMeta] = useState({ step: 0, loadedMB: 0, totalMB: 0, speedMBps: 0 });
 
+  useEffect(() => {
+    setName(editingApp?.name || '');
+    setPackageName(editingApp?.packageName || '');
+    setCategory(editingApp?.category || CATEGORIES[0].id);
+    setVersion(editingApp?.version || '1.0.0');
+    setMinAndroid(editingApp?.minAndroid || 'Android 8.0+');
+    setTagline(editingApp?.tagline || '');
+    setDescription(editingApp?.description || '');
+    setWhatsNew(editingApp?.whatsNew || '');
+    setYoutubeUrl(editingApp?.youtubeUrl || '');
+    setApkFile(null);
+    setIconFile(null);
+    setScreenshotFiles([]);
+    setError('');
+  }, [editingApp?.id]);
+
   if (!user) {
     return (
-      <div className="form-card" style={{ textAlign: 'center', padding: 40 }}>
-        <UploadCloud size={44} color="var(--accent)" style={{ marginBottom: 12 }} />
+      <div className="form-card empty-state-box" style={{ padding: 36 }}>
+        <img src={emptyStateImg} alt="Upload APK" className="empty-state-img" />
         <h2 style={{ fontSize: 22, fontWeight: 800, marginBottom: 8 }}>
           Publish Your Android App on {STORE_INFO.name}
         </h2>
         <p style={{ color: 'var(--text-muted)', maxWidth: 460, margin: '0 auto 18px' }}>
           Sign in with your developer account to upload APKs up to {STORE_INFO.maxApkSizeMB} MB,
-          get automatic VirusTotal verification, and track live downloads.
+          get automatic security verification, and track live downloads.
         </p>
         <button className="btn btn-primary" onClick={onOpenAuth}>
-          Sign In to Upload APK
+          <i className="fa-solid fa-right-to-bracket" /> Sign In to Upload APK
         </button>
       </div>
     );
@@ -90,14 +114,19 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
-    if (!apkFile) {
+    if (!isUpdate && !apkFile) {
       setError('Please select an Android .apk file (max 100 MB).');
       return;
     }
     setBusy(true);
     setProgress(4);
-    setStatusText('Preparing upload...');
-    setUploadMeta({ step: 0, loadedMB: 0, totalMB: apkFile.size / (1024 * 1024), speedMBps: 0 });
+    setStatusText(isUpdate ? 'Preparing app update...' : 'Preparing upload...');
+    setUploadMeta({
+      step: 0,
+      loadedMB: 0,
+      totalMB: apkFile ? apkFile.size / (1024 * 1024) : 0,
+      speedMBps: 0
+    });
     try {
       await uploadAndSubmitApp(
         {
@@ -112,7 +141,8 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
           youtubeUrl,
           apkFile,
           iconFile,
-          screenshotFiles
+          screenshotFiles,
+          editingApp
         },
         user,
         (pct, text, meta) => {
@@ -121,13 +151,11 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
           if (meta) setUploadMeta((prev) => ({ ...prev, ...meta }));
         }
       );
-      onToast?.('App submitted! VirusTotal scan attached & sent for Admin approval.');
-      setName('');
-      setPackageName('');
-      setTagline('');
-      setDescription('');
-      setWhatsNew('');
-      setYoutubeUrl('');
+      onToast?.(
+        isUpdate
+          ? 'App update submitted! Downloads & ratings will stay intact after approval.'
+          : 'App submitted! Sent for Admin approval.'
+      );
       setApkFile(null);
       setIconFile(null);
       setScreenshotFiles([]);
@@ -141,14 +169,32 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
 
   return (
     <div>
-      <div className="section-head" style={{ marginTop: 0 }}>
+      <div className="section-head" style={{ marginTop: 0, flexWrap: 'wrap' }}>
         <div>
-          <h1 className="section-title">Submit New Android APK</h1>
+          <h1 className="section-title">
+            {isUpdate ? `Update App: ${editingApp.name}` : 'Submit New Android APK'}
+          </h1>
           <p style={{ fontSize: 13.5, color: 'var(--text-muted)', marginTop: 4 }}>
-            Direct upload up to {STORE_INFO.maxApkSizeMB} MB → GitHub Releases + Auto VirusTotal Scan → Admin Review
+            {isUpdate
+              ? 'Update APK, version, or details — your existing downloads, ratings & reviews stay 100% safe.'
+              : `Direct upload up to ${STORE_INFO.maxApkSizeMB} MB • Automatic Security Scan • Admin Review`}
           </p>
         </div>
+        {isUpdate && (
+          <button type="button" className="btn btn-secondary btn-sm btn-nowrap" onClick={onCancelEdit}>
+            <i className="fa-solid fa-xmark" /> Cancel Update
+          </button>
+        )}
       </div>
+
+      {isUpdate && (
+        <div className="update-notice-bar">
+          <i className="fa-solid fa-shield-halved" />
+          <span>
+            Updating <strong>{editingApp.name}</strong> (currently v{editingApp.version}). Leave APK, Icon, or Screenshots empty to keep your existing files!
+          </span>
+        </div>
+      )}
 
       <form className="form-card" onSubmit={handleSubmit}>
         <div className="form-grid">
@@ -190,7 +236,7 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
             <input
               className="input"
               required
-              placeholder="e.g. 1.0.0"
+              placeholder="e.g. 2.5.0"
               value={version}
               onChange={(e) => setVersion(e.target.value)}
             />
@@ -246,14 +292,16 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
           <textarea
             className="textarea"
             rows={2}
-            placeholder="• Initial release on Tejank Verse"
+            placeholder="• Bug fixes and new features"
             value={whatsNew}
             onChange={(e) => setWhatsNew(e.target.value)}
           />
         </div>
 
         <div className="field">
-          <label>Android APK File (Required • Max {STORE_INFO.maxApkSizeMB} MB) *</label>
+          <label>
+            Android APK File ({isUpdate ? 'Optional — leave empty to keep current APK' : `Required • Max ${STORE_INFO.maxApkSizeMB} MB`})
+          </label>
           <label className="upload-zone">
             <input
               type="file"
@@ -261,25 +309,27 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
               style={{ display: 'none' }}
               onChange={handleApkChange}
             />
-            <UploadCloud size={26} color="var(--accent)" style={{ marginBottom: 6 }} />
+            <i className="fa-solid fa-cloud-arrow-up" style={{ fontSize: 26, color: 'var(--accent)', marginBottom: 6 }} />
             <div style={{ fontWeight: 700, fontSize: 14 }}>
               {apkFile
                 ? `${apkFile.name} (${formatSizeMB(apkFile.size, true)})`
-                : `Click to choose .apk file (up to ${STORE_INFO.maxApkSizeMB} MB)`}
+                : isUpdate
+                ? `Tap to upload a NEW .apk (or leave empty to keep v${editingApp.version})`
+                : `Tap to choose .apk file (up to ${STORE_INFO.maxApkSizeMB} MB)`}
             </div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
-              Automatically hashed (SHA-256) and scanned via VirusTotal v3
+              Automatically hashed (SHA-256) and security verified
             </div>
           </label>
         </div>
 
         <div className="form-grid">
           <div className="field">
-            <label>App Icon (PNG/JPG/WebP • Max 2 MB)</label>
+            <label>App Icon ({isUpdate ? 'Optional — keep current' : 'PNG/JPG/WebP • Max 2 MB'})</label>
             <input type="file" accept="image/*" className="input" onChange={handleIconChange} />
           </div>
           <div className="field">
-            <label>Screenshots (Up to {STORE_INFO.maxScreenshots} images)</label>
+            <label>Screenshots ({isUpdate ? 'Optional — replace all' : `Up to ${STORE_INFO.maxScreenshots} images`})</label>
             <input
               type="file"
               accept="image/*"
@@ -305,7 +355,7 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
               marginBottom: 14
             }}
           >
-            <AlertTriangle size={16} /> {error}
+            <i className="fa-solid fa-triangle-exclamation" /> {error}
           </div>
         )}
 
@@ -313,7 +363,7 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
           <div className="live-upload-card">
             <div className="live-upload-head">
               <span className="live-upload-status">
-                <Loader2 size={16} className="spin" />
+                <i className="fa-solid fa-spinner spin" />
                 {statusText}
               </span>
               <strong style={{ color: 'var(--accent)', fontSize: 15 }}>{progress}%</strong>
@@ -337,7 +387,7 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
                     key={label}
                     className={`upload-step-pill ${done ? 'done' : active ? 'active' : ''}`}
                   >
-                    {done ? '✓ ' : active ? '• ' : ''}
+                    {done && <i className="fa-solid fa-check" style={{ marginRight: 4 }} />}
                     {label}
                   </span>
                 );
@@ -348,11 +398,15 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
           <span style={{ fontSize: 12.5, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <ShieldCheck size={15} color="var(--success)" /> Original & indie APKs only (No cracked/malware apps)
+            <i className="fa-solid fa-shield-halved" style={{ color: 'var(--success)' }} /> Original &amp; indie APKs only
           </span>
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            <CheckCircle2 size={16} />
-            {busy ? `Uploading (${progress}%)...` : 'Upload & Submit for Approval'}
+            <i className="fa-solid fa-circle-check" />
+            {busy
+              ? `Uploading (${progress}%)...`
+              : isUpdate
+              ? 'Submit App Update'
+              : 'Upload & Submit for Approval'}
           </button>
         </div>
       </form>

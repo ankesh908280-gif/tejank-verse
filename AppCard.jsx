@@ -1,50 +1,37 @@
 import React from 'react';
-import { Star, ShieldCheck, Download } from 'lucide-react';
-import { formatCount, formatSizeMB, getOptimizedImage } from './helpers';
+import { formatSizeMB, getOptimizedImage } from './helpers';
 
 export default function AppCard({ app, onOpen }) {
   return (
     <article
-      className="app-card"
+      className="app-tile"
       onClick={() => onOpen(app)}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => e.key === 'Enter' && onOpen(app)}
     >
-      <div className="app-card-top">
+      <div className="app-tile-icon-wrap">
         <img
-          src={getOptimizedImage(app.iconUrl, 160, 160)}
+          src={getOptimizedImage(app.iconUrl, 192, 192)}
           alt={app.name}
-          className="app-icon"
+          className="app-tile-icon"
           loading="lazy"
+          onError={(e) => {
+            if (app.iconUrl && e.currentTarget.src !== app.iconUrl) {
+              e.currentTarget.src = app.iconUrl;
+            }
+          }}
         />
-        <div style={{ minWidth: 0 }}>
-          <div className="app-name">{app.name}</div>
-          <div className="app-dev">{app.developerName}</div>
-          <div style={{ marginTop: 5 }}>
-            <span className={`vt-badge ${app.vtStatus || 'clean'}`}>
-              <ShieldCheck size={12} />
-              {app.vtStatus === 'flagged'
-                ? 'Review Needed'
-                : app.vtStatus === 'scanning'
-                ? 'Scanning'
-                : 'VT Verified'}
-            </span>
-          </div>
-        </div>
       </div>
-
-      <p className="app-tagline">{app.tagline || app.description}</p>
-
-      <div className="app-meta-row">
+      <div className="app-tile-name" title={app.name}>
+        {app.name}
+      </div>
+      <div className="app-tile-meta">
         <span className="meta-star">
-          <Star size={13} fill="currentColor" />
           {Number(app.ratingAvg || 0).toFixed(1)}
+          <i className="fa-solid fa-star" style={{ fontSize: 10 }} />
         </span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          <Download size={12} />
-          {formatCount(app.downloads)}
-        </span>
+        <span className="app-tile-dot">•</span>
         <span>{formatSizeMB(app.sizeMB)}</span>
       </div>
     </article>

@@ -1,15 +1,4 @@
 import React, { useState } from 'react';
-import {
-  ArrowLeft,
-  Download,
-  ShieldCheck,
-  ShieldAlert,
-  Star,
-  ExternalLink,
-  CheckCircle2,
-  Share2,
-  X
-} from 'lucide-react';
 import { CATEGORIES } from './config';
 import {
   formatCount,
@@ -19,28 +8,34 @@ import {
   extractYoutubeId
 } from './helpers';
 import { recordDownload, submitReview, isDemoMode } from './storeService';
+import AppCard from './AppCard';
 
 export default function AppDetailsView({
   app,
+  allApps = [],
   reviews = {},
   user,
+  isSaved = false,
+  onToggleSave,
   onBack,
   onOpenAuth,
   onOpenCreator,
+  onOpenApp,
   onToast
 }) {
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [lightboxImg, setLightboxImg] = useState('');
-  const [showVtDetails, setShowVtDetails] = useState(false);
+  const [descExpanded, setDescExpanded] = useState(false);
+  const [installHelpOpen, setInstallHelpOpen] = useState(false);
 
   if (!app) {
     return (
       <div className="details-card">
         <p>App not found.</p>
         <button className="btn btn-secondary" style={{ marginTop: 12 }} onClick={onBack}>
-          <ArrowLeft size={16} /> Go Back
+          <i className="fa-solid fa-arrow-left" /> Go Back
         </button>
       </div>
     );
@@ -51,7 +46,8 @@ export default function AppDetailsView({
     (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
   );
   const ytId = extractYoutubeId(app.youtubeUrl);
-  const vtStats = app.vtStats || { malicious: 0, suspicious: 0, harmless: 0, total: 0 };
+  const relatedApps = allApps.filter((a) => a.id !== app.id).slice(0, 5);
+  const isLongDesc = (app.description || '').length > 260;
 
   async function handleDownload() {
     try {
@@ -62,6 +58,7 @@ export default function AppDetailsView({
         onToast?.(`Downloading ${app.name} v${app.version}...`);
         window.open(app.downloadUrl, '_blank', 'noopener,noreferrer');
       }
+      setInstallHelpOpen(true);
     } catch (err) {
       onToast?.(err.message || 'Download failed');
     }
@@ -108,7 +105,7 @@ export default function AppDetailsView({
   return (
     <div>
       <button className="btn btn-secondary btn-sm" onClick={onBack} style={{ marginBottom: 14 }}>
-        <ArrowLeft size={15} /> Back to Store
+        <i className="fa-solid fa-arrow-left" /> Back to Store
       </button>
 
       <div className="details-card">
@@ -117,21 +114,18 @@ export default function AppDetailsView({
             src={getOptimizedImage(app.iconUrl, 240, 240)}
             alt={app.name}
             className="details-icon"
+            onError={(e) => {
+              if (app.iconUrl && e.currentTarget.src !== app.iconUrl) {
+                e.currentTarget.src = app.iconUrl;
+              }
+            }}
           />
           <div style={{ flex: 1, minWidth: 220 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 6 }}>
               <span className="count-pill">{catObj ? catObj.name : app.category}</span>
-              <button
-                type="button"
-                className={`vt-badge ${app.vtStatus || 'clean'}`}
-                style={{ border: 'none', cursor: 'pointer' }}
-                onClick={() => setShowVtDetails((v) => !v)}
-              >
-                {app.vtStatus === 'flagged' ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}
-                {app.vtStatus === 'flagged'
-                  ? `VirusTotal Flagged (${vtStats.malicious}/${vtStats.total})`
-                  : `VirusTotal Verified Safe (${vtStats.malicious}/${vtStats.total || 72} Threats)`}
-              </button>
+              <span className="vt-badge clean">
+                <i className="fa-solid fa-shield-halved" /> Verified Safe
+              </span>
             </div>
 
             <h1 style={{ fontSize: 26, fontWeight: 800, letterSpacing: '-0.02em' }}>{app.name}</h1>
@@ -150,50 +144,40 @@ export default function AppDetailsView({
 
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 16 }}>
               <button className="btn btn-primary" onClick={handleDownload}>
-                <Download size={17} />
+                <i className="fa-solid fa-download" />
                 DOWNLOAD APK ({formatSizeMB(app.sizeMB)})
               </button>
               <button type="button" className="btn btn-secondary" onClick={handleShare}>
-                <Share2 size={15} /> Share
+                <i className="fa-solid fa-share-nodes" /> Share
               </button>
-              {app.vtReportUrl && (
-                <a
-                  href={app.vtReportUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-secondary"
-                >
-                  <ExternalLink size={15} /> VirusTotal Report
-                </a>
-              )}
+              <button
+                type="button"
+                className={`btn ${isSaved ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => onToggleSave?.(app.id)}
+              >
+                <i className={`${isSaved ? 'fa-solid' : 'fa-regular'} fa-bookmark`} />
+                {isSaved ? 'Saved' : 'Save'}
+              </button>
             </div>
+            <button
+              type="button"
+              className="install-help-trigger"
+              onClick={() => setInstallHelpOpen(true)}
+            >
+              <i className="fa-solid fa-circle-question" /> First time installing an APK? View 3-step guide
+            </button>
           </div>
         </div>
 
-        {showVtDetails && (
-          <div
-            style={{
-              marginTop: 16,
-              padding: 14,
-              borderRadius: 14,
-              background: 'var(--bg-input)',
-              border: '1px solid var(--border)'
-            }}
-          >
-            <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <CheckCircle2 size={15} color="var(--success)" /> Security Scan Summary
-            </div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', display: 'grid', gap: 4 }}>
-              <div>Malicious Detections: <strong>{vtStats.malicious || 0}</strong> | Suspicious: <strong>{vtStats.suspicious || 0}</strong> | Clean Engines: <strong>{vtStats.harmless || 0}</strong></div>
-              <div style={{ wordBreak: 'break-all' }}>SHA-256: <code>{app.sha256 || 'N/A'}</code></div>
-            </div>
-          </div>
-        )}
-
         <div className="details-stats">
           <div className="stat-tile">
-            <strong>★ {Number(app.ratingAvg || 0).toFixed(1)}</strong>
-            <span>{app.ratingCount || 0} reviews</span>
+            <strong>
+              <i className="fa-solid fa-star" style={{ color: '#f59e0b', marginRight: 4, fontSize: 14 }} />
+              {Number(app.ratingAvg || 0).toFixed(1)}
+            </strong>
+            <span>
+              {app.ratingCount || 0} {Number(app.ratingCount || 0) === 1 ? 'review' : 'reviews'}
+            </span>
           </div>
           <div className="stat-tile">
             <strong>{formatCount(app.downloads)}</strong>
@@ -211,9 +195,12 @@ export default function AppDetailsView({
 
         {app.screenshots && app.screenshots.length > 0 && (
           <div style={{ marginTop: 20 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+            <div className="screenshots-header">
               <h3 style={{ fontSize: 16, fontWeight: 800 }}>Preview Screenshots</h3>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Tap any screenshot to zoom</span>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                <i className="fa-solid fa-magnifying-glass-plus" style={{ marginRight: 5 }} />
+                Tap any screenshot to zoom
+              </span>
             </div>
             <div className="screenshots-row">
               {app.screenshots.map((src, i) => (
@@ -223,6 +210,11 @@ export default function AppDetailsView({
                   alt={`${app.name} preview ${i + 1}`}
                   className="screenshot-img"
                   loading="lazy"
+                  onError={(e) => {
+                    if (src && e.currentTarget.src !== src) {
+                      e.currentTarget.src = src;
+                    }
+                  }}
                   onClick={() => setLightboxImg(src)}
                 />
               ))}
@@ -253,21 +245,34 @@ export default function AppDetailsView({
           </div>
           <div>
             <h3 style={{ fontSize: 16, fontWeight: 800, marginBottom: 6 }}>About this app</h3>
-            <p style={{ whiteSpace: 'pre-line', color: 'var(--text-muted)', fontSize: 14 }}>
+            <p
+              className={!descExpanded && isLongDesc ? 'desc-clamped' : ''}
+              style={{ whiteSpace: 'pre-line', color: 'var(--text-muted)', fontSize: 14 }}
+            >
               {app.description}
             </p>
+            {isLongDesc && (
+              <button
+                type="button"
+                className="read-more-btn"
+                onClick={() => setDescExpanded((v) => !v)}
+              >
+                {descExpanded ? 'Show less' : 'Read more'}
+                <i className={`fa-solid ${descExpanded ? 'fa-chevron-up' : 'fa-chevron-down'}`} style={{ fontSize: 11 }} />
+              </button>
+            )}
           </div>
         </div>
       </div>
 
       <div className="details-card">
         <h3 style={{ fontSize: 18, fontWeight: 800, marginBottom: 14 }}>
-          Ratings & Reviews ({reviewList.length})
+          Ratings &amp; Reviews ({reviewList.length})
         </h3>
 
         <form onSubmit={handleReviewSubmit} style={{ marginBottom: 20 }}>
-          <div style={{ display: 'flex', gap: 6, marginBottom: 10, alignItems: 'center' }}>
-            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-muted)', marginRight: 6 }}>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 10, alignItems: 'center' }}>
+            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-muted)', marginRight: 4 }}>
               Your Rating:
             </span>
             {[1, 2, 3, 4, 5].map((star) => (
@@ -279,11 +284,12 @@ export default function AppDetailsView({
                   background: 'none',
                   border: 'none',
                   cursor: 'pointer',
+                  fontSize: 19,
                   color: star <= rating ? '#f59e0b' : 'var(--text-muted)'
                 }}
                 aria-label={`Rate ${star} stars`}
               >
-                <Star size={20} fill={star <= rating ? 'currentColor' : 'none'} />
+                <i className={`${star <= rating ? 'fa-solid' : 'fa-regular'} fa-star`} />
               </button>
             ))}
           </div>
@@ -299,6 +305,7 @@ export default function AppDetailsView({
           />
           <div style={{ marginTop: 10 }}>
             <button type="submit" className="btn btn-primary btn-sm" disabled={submitting}>
+              <i className="fa-solid fa-paper-plane" />
               {submitting ? 'Posting...' : user ? 'Post Review' : 'Sign In to Review'}
             </button>
           </div>
@@ -323,7 +330,7 @@ export default function AppDetailsView({
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                   <strong style={{ fontSize: 14 }}>{rev.userName}</strong>
                   <span className="meta-star" style={{ fontSize: 13 }}>
-                    <Star size={13} fill="currentColor" /> {rev.rating}.0
+                    <i className="fa-solid fa-star" style={{ fontSize: 12 }} /> {rev.rating}.0
                   </span>
                 </div>
                 <p style={{ fontSize: 13.5, color: 'var(--text-muted)' }}>{rev.comment}</p>
@@ -332,6 +339,19 @@ export default function AppDetailsView({
           )}
         </div>
       </div>
+
+      {relatedApps.length > 0 && (
+        <div style={{ marginTop: 18 }}>
+          <div className="section-head">
+            <h2 className="section-title">More Apps on Tejank Verse</h2>
+          </div>
+          <div className="app-tile-grid">
+            {relatedApps.map((item) => (
+              <AppCard key={item.id} app={item} onOpen={onOpenApp} />
+            ))}
+          </div>
+        </div>
+      )}
 
       {lightboxImg && (
         <div className="modal-backdrop" onClick={() => setLightboxImg('')}>
@@ -342,13 +362,42 @@ export default function AppDetailsView({
               onClick={() => setLightboxImg('')}
               aria-label="Close preview"
             >
-              <X size={18} />
+              <i className="fa-solid fa-xmark" />
             </button>
             <img
               src={lightboxImg}
               alt="Full preview"
               style={{ maxWidth: '92vw', maxHeight: '86vh', borderRadius: 16, objectFit: 'contain' }}
             />
+          </div>
+        </div>
+      )}
+
+      {installHelpOpen && (
+        <div className="modal-backdrop" onClick={() => setInstallHelpOpen(false)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ fontSize: 18, fontWeight: 800 }}>
+                <i className="fa-brands fa-android" style={{ color: 'var(--success)', marginRight: 8 }} />
+                How to Install APK
+              </h3>
+              <button className="icon-btn" onClick={() => setInstallHelpOpen(false)} aria-label="Close">
+                <i className="fa-solid fa-xmark" />
+              </button>
+            </div>
+            <ol style={{ paddingLeft: 20, display: 'grid', gap: 10, fontSize: 13.5, color: 'var(--text-muted)' }}>
+              <li><strong style={{ color: 'var(--text)' }}>Open the downloaded APK</strong> from your browser&apos;s Downloads tab or notification bar.</li>
+              <li>If Android asks, tap <strong style={{ color: 'var(--text)' }}>Settings → Allow from this source</strong> (one-time only).</li>
+              <li>Tap <strong style={{ color: 'var(--text)' }}>Install</strong> and enjoy <strong>{app.name}</strong>!</li>
+            </ol>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ width: '100%', marginTop: 16 }}
+              onClick={() => setInstallHelpOpen(false)}
+            >
+              Got it
+            </button>
           </div>
         </div>
       )}

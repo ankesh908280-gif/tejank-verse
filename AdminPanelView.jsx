@@ -1,17 +1,5 @@
 import React, { useState } from 'react';
 import {
-  ShieldCheck,
-  ShieldAlert,
-  Check,
-  X,
-  RefreshCw,
-  ExternalLink,
-  Star,
-  Flame,
-  Trash2,
-  Megaphone
-} from 'lucide-react';
-import {
   approveSubmission,
   rejectSubmission,
   refreshVirusTotalReport,
@@ -20,6 +8,7 @@ import {
   saveSiteSettings
 } from './storeService';
 import { formatCount, formatSizeMB } from './helpers';
+import emptyStateImg from './empty-state.webp';
 
 export default function AdminPanelView({
   isAdmin,
@@ -35,11 +24,11 @@ export default function AdminPanelView({
 
   if (!isAdmin) {
     return (
-      <div className="form-card" style={{ textAlign: 'center', padding: 40 }}>
-        <ShieldAlert size={44} color="var(--danger)" style={{ marginBottom: 12 }} />
+      <div className="form-card empty-state-box" style={{ padding: 40 }}>
+        <i className="fa-solid fa-shield-halved" style={{ fontSize: 42, color: 'var(--danger)', marginBottom: 12 }} />
         <h2 style={{ fontSize: 22, fontWeight: 800 }}>Admin Access Restricted</h2>
         <p style={{ color: 'var(--text-muted)', marginTop: 6 }}>
-          Only verified Tejank Verse administrators can review APK submissions and VirusTotal reports.
+          Only verified Tejank Verse administrators can review APK submissions and manage the store.
         </p>
       </div>
     );
@@ -51,7 +40,11 @@ export default function AdminPanelView({
     setBusyId(sub.id);
     try {
       await approveSubmission(sub);
-      onToast?.(`${sub.name} approved and published live!`);
+      onToast?.(
+        sub.isUpdate
+          ? `${sub.name} updated live! Old downloads & ratings preserved.`
+          : `${sub.name} approved and published live!`
+      );
     } catch (err) {
       onToast?.(err.message || 'Approval failed');
     } finally {
@@ -75,9 +68,9 @@ export default function AdminPanelView({
     setBusyId(sub.id);
     try {
       await refreshVirusTotalReport(sub);
-      onToast?.(`VirusTotal report refreshed for ${sub.name}`);
+      onToast?.(`Security report refreshed for ${sub.name}`);
     } catch (err) {
-      onToast?.(err.message || 'VirusTotal refresh failed');
+      onToast?.(err.message || 'Refresh failed');
     } finally {
       setBusyId('');
     }
@@ -91,25 +84,27 @@ export default function AdminPanelView({
 
   return (
     <div>
-      <div className="section-head" style={{ marginTop: 0 }}>
+      <div className="section-head" style={{ marginTop: 0, flexWrap: 'wrap' }}>
         <div>
           <h1 className="section-title">Admin Control Center</h1>
           <p style={{ fontSize: 13.5, color: 'var(--text-muted)' }}>
-            Inspect VirusTotal scans, approve/reject developer APKs, and manage Tejank Verse
+            Inspect security scans, approve/reject developer APKs &amp; updates, and manage Tejank Verse
           </p>
         </div>
-        <span className="count-pill">{pendingSubs.length} Pending</span>
+        <span className="count-pill btn-nowrap">{pendingSubs.length} Pending</span>
       </div>
 
-      {/* Pending Submissions Queue */}
       <div className="details-card">
         <h3 style={{ fontSize: 17, fontWeight: 800, marginBottom: 14 }}>
           Pending APK Approval Queue ({pendingSubs.length})
         </h3>
         {pendingSubs.length === 0 ? (
-          <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>
-            All caught up! No pending APK submissions waiting for review.
-          </p>
+          <div className="empty-state-box">
+            <img src={emptyStateImg} alt="All caught up" className="empty-state-img" />
+            <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>
+              All caught up! No pending APK submissions waiting for review.
+            </p>
+          </div>
         ) : (
           <div style={{ display: 'grid', gap: 14 }}>
             {pendingSubs.map((sub) => {
@@ -127,7 +122,14 @@ export default function AdminPanelView({
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
                     <div>
-                      <strong style={{ fontSize: 16 }}>{sub.name}</strong>{' '}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 16 }}>{sub.name}</strong>
+                        {sub.isUpdate && (
+                          <span className="count-pill" style={{ fontSize: 11 }}>
+                            <i className="fa-solid fa-arrows-rotate" style={{ marginRight: 4 }} />UPDATE
+                          </span>
+                        )}
+                      </div>
                       <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                         v{sub.version} • {formatSizeMB(sub.sizeMB)} • {sub.category}
                       </span>
@@ -141,7 +143,7 @@ export default function AdminPanelView({
 
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
                       <span className={`vt-badge ${isClean ? 'clean' : sub.vtStatus === 'scanning' ? 'scanning' : 'flagged'}`}>
-                        {isClean ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
+                        <i className={`fa-solid ${isClean ? 'fa-shield-halved' : 'fa-triangle-exclamation'}`} />
                         VT: {vt.malicious || 0}/{vt.total || 72} Malicious ({sub.vtStatus})
                       </span>
                       <div style={{ display: 'flex', gap: 6 }}>
@@ -150,7 +152,7 @@ export default function AdminPanelView({
                           onClick={() => handleRefreshVt(sub)}
                           disabled={busyId === sub.id}
                         >
-                          <RefreshCw size={13} /> Refresh Scan
+                          <i className="fa-solid fa-rotate" /> Refresh Scan
                         </button>
                         {sub.vtReportUrl && (
                           <a
@@ -159,7 +161,7 @@ export default function AdminPanelView({
                             rel="noopener noreferrer"
                             className="btn btn-secondary btn-sm"
                           >
-                            <ExternalLink size={13} /> Full VT
+                            <i className="fa-solid fa-arrow-up-right-from-square" /> Full VT
                           </a>
                         )}
                       </div>
@@ -176,7 +178,7 @@ export default function AdminPanelView({
                       disabled={busyId === sub.id}
                       onClick={() => handleApprove(sub)}
                     >
-                      <Check size={14} /> Approve & Publish
+                      <i className="fa-solid fa-check" /> {sub.isUpdate ? 'Approve Update' : 'Approve & Publish'}
                     </button>
                     <input
                       className="input"
@@ -192,7 +194,7 @@ export default function AdminPanelView({
                       disabled={busyId === sub.id}
                       onClick={() => handleReject(sub)}
                     >
-                      <X size={14} /> Reject
+                      <i className="fa-solid fa-xmark" /> Reject
                     </button>
                   </div>
                 </div>
@@ -202,7 +204,6 @@ export default function AdminPanelView({
         )}
       </div>
 
-      {/* Live Apps Management */}
       <div className="details-card">
         <h3 style={{ fontSize: 17, fontWeight: 800, marginBottom: 12 }}>
           Manage Live Apps ({apps.length})
@@ -237,7 +238,7 @@ export default function AdminPanelView({
                     onToast?.(`${app.name} ${!app.featured ? 'featured' : 'unfeatured'}`);
                   }}
                 >
-                  <Star size={13} /> Featured
+                  <i className="fa-solid fa-star" /> Featured
                 </button>
                 <button
                   className={`btn btn-sm ${app.trending ? 'btn-primary' : 'btn-secondary'}`}
@@ -246,7 +247,7 @@ export default function AdminPanelView({
                     onToast?.(`${app.name} trending toggled`);
                   }}
                 >
-                  <Flame size={13} /> Trending
+                  <i className="fa-solid fa-fire" /> Trending
                 </button>
                 <button
                   className="btn btn-danger btn-sm"
@@ -256,7 +257,7 @@ export default function AdminPanelView({
                   }}
                   aria-label={`Delete ${app.name}`}
                 >
-                  <Trash2 size={13} />
+                  <i className="fa-solid fa-trash" />
                 </button>
               </div>
             </div>
@@ -264,10 +265,9 @@ export default function AdminPanelView({
         </div>
       </div>
 
-      {/* Broadcast & Site Settings */}
       <form className="details-card" onSubmit={handleSaveSettings}>
         <h3 style={{ fontSize: 17, fontWeight: 800, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Megaphone size={17} color="var(--accent)" /> Broadcast Banner & Site Settings
+          <i className="fa-solid fa-bullhorn" style={{ color: 'var(--accent)' }} /> Broadcast Banner &amp; Site Settings
         </h3>
         <div className="field">
           <label>Announcement Banner (Leave empty to hide)</label>
@@ -275,7 +275,7 @@ export default function AdminPanelView({
             className="input"
             value={broadcast}
             onChange={(e) => setBroadcast(e.target.value)}
-            placeholder="e.g. New apps added daily! All APKs are VirusTotal verified."
+            placeholder="e.g. New apps added daily! All APKs are verified safe."
           />
         </div>
         <div className="field">
@@ -288,7 +288,7 @@ export default function AdminPanelView({
           />
         </div>
         <button type="submit" className="btn btn-primary btn-sm">
-          Save Store Settings
+          <i className="fa-solid fa-floppy-disk" /> Save Store Settings
         </button>
       </form>
     </div>
