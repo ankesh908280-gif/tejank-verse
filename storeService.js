@@ -1,4 +1,3 @@
-
 import { initializeApp, getApps } from 'firebase/app';
 import {
   getAuth,
@@ -38,6 +37,7 @@ import {
 import { computeFileSha256, getTodayKey, slugify, makeSvgIcon } from './helpers';
 
 const STORAGE_KEY = 'tejank_verse_demo_state_v1';
+const PROFILE_STORAGE_KEY = 'tejank_verse_profiles_v1';
 
 let fbApp = null;
 let fbAuth = null;
@@ -47,6 +47,71 @@ if (!IS_DEMO_MODE) {
   fbApp = getApps().length ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
   fbAuth = getAuth(fbApp);
   fbDb = getDatabase(fbApp);
+}
+
+function loadLocalProfiles() {
+  try {
+    return JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalProfile(uid, profile) {
+  try {
+    const all = loadLocalProfiles();
+    all[uid] = profile;
+    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function getSavedProfile(uid, fallbackUser = null) {
+  const all = loadLocalProfiles();
+  const saved = (uid && all[uid]) || {};
+  return {
+    displayName: saved.displayName || fallbackUser?.displayName || 'Tejank Member',
+    bio: saved.bio || '',
+    avatarPreset: saved.avatarPreset || 'rocket',
+    photoURL: saved.photoURL || fallbackUser?.photoURL || '',
+    instagram: saved.instagram || '',
+    github: saved.github || '',
+    website: saved.website || ''
+  };
+}
+
+export async function updateUserProfileData(user, profileData) {
+  if (!user?.uid) throw new Error('Please sign in first.');
+  const clean = {
+    displayName: String(profileData.displayName || user.displayName || 'User').trim(),
+    bio: String(profileData.bio || '').trim().slice(0, 180),
+    avatarPreset: String(profileData.avatarPreset || 'rocket'),
+    photoURL: String(profileData.photoURL || '').trim(),
+    instagram: String(profileData.instagram || '').trim(),
+    github: String(profileData.github || '').trim(),
+    website: String(profileData.website || '').trim(),
+    updatedAt: new Date().toISOString()
+  };
+
+  saveLocalProfile(user.uid, clean);
+
+  if (!IS_DEMO_MODE && fbAuth?.currentUser) {
+    try {
+      await updateProfile(fbAuth.currentUser, {
+        displayName: clean.displayName,
+        photoURL: clean.photoURL || null
+      });
+    } catch {
+      // Non-blocking
+    }
+    try {
+      await set(ref(fbDb, `profiles/${user.uid}`), clean);
+    } catch {
+      // RTDB rules may restrict profiles node; local + Auth profile still saved
+    }
+  }
+  return clean;
 }
 
 function loadDemoState() {
@@ -64,7 +129,8 @@ function loadDemoState() {
     submissions: INITIAL_DEMO_SUBMISSIONS,
     reviews: INITIAL_DEMO_REVIEWS,
     downloadsDaily: INITIAL_DEMO_DAILY,
-    settings: INITIAL_DEMO_SETTINGS
+    settings: INITIAL_DEMO_SETTINGS,
+    profiles: {}
   };
 }
 
@@ -97,7 +163,7 @@ export function checkIsAdmin(user, adminUidMap = {}) {
 export function subscribeStoreData(callback) {
   if (IS_DEMO_MODE) {
     demoListeners.add(callback);
-    callback(demoState);
+    callback({ ...demoState, profiles: loadLocalProfiles() });
     return () => demoListeners.delete(callback);
   }
 
@@ -107,7 +173,8 @@ export function subscribeStoreData(callback) {
     reviews: {},
     downloadsDaily: {},
     settings: { broadcast: '', siteTagline: '' },
-    admins: {}
+    admins: {},
+    profiles: loadLocalProfiles()
   };
 
   const emit = () => callback({ ...current });
@@ -142,7 +209,17 @@ export function subscribeStoreData(callback) {
     onValue(ref(fbDb, 'admins'), (snap) => {
       current.admins = snap.val() || {};
       emit();
-    })
+    }),
+    onValue(
+      ref(fbDb, 'profiles'),
+      (snap) => {
+        current.profiles = { ...loadLocalProfiles(), ...(snap.val() || {}) };
+        emit();
+      },
+      () => {
+        // Silently ignore if profiles read rule is not enabled
+      }
+    )
   ];
 
   return () => unsubs.forEach((u) => u());
@@ -282,6 +359,57 @@ export async function submitReview(appId, user, rating, comment) {
   });
 }
 
+function uploadFileWithXhr(url, file, fileName, idToken, onFileProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const startedAt = Date.now();
+    xhr.open('POST', url, true);
+    xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    xhr.setRequestHeader('X-File-Name', fileName);
+    xhr.setRequestHeader('X-File-Type', file.type || 'application/octet-stream');
+    xhr.setRequestHeader('X-File-Size', String(file.size));
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && evt.total > 0) {
+        const fraction = Math.min(1, evt.loaded / evt.total);
+        const elapsedSec = Math.max(0.2, (Date.now() - startedAt) / 1000);
+        const speedMBps = evt.loaded / (1024 * 1024) / elapsedSec;
+        onFileProgress?.({
+          fraction,
+          loadedMB: evt.loaded / (1024 * 1024),
+          totalMB: evt.total / (1024 * 1024),
+          speedMBps
+        });
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const json = JSON.parse(xhr.responseText || '{}');
+          resolve(json.url);
+        } catch {
+          reject(new Error('Invalid server response after upload'));
+        }
+      } else {
+        let msg = xhr.responseText || `Upload failed (${xhr.status})`;
+        try {
+          const parsed = JSON.parse(xhr.responseText);
+          if (parsed?.error) msg = parsed.error;
+        } catch {
+          // Keep raw message
+        }
+        reject(new Error(msg));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error('Network error while uploading file. Please check your connection and retry.'));
+    xhr.ontimeout = () => reject(new Error('Upload timed out. Please retry on a stable connection.'));
+    xhr.send(file);
+  });
+}
+
 export async function uploadAndSubmitApp(payload, user, onProgress) {
   const {
     name,
@@ -298,15 +426,15 @@ export async function uploadAndSubmitApp(payload, user, onProgress) {
     screenshotFiles
   } = payload;
 
-  onProgress?.(15, 'Calculating APK SHA-256 checksum...');
+  onProgress?.(6, 'Calculating APK SHA-256 checksum...', { step: 0 });
   const sha256 = await computeFileSha256(apkFile);
   const sizeMB = Number((apkFile.size / (1024 * 1024)).toFixed(2));
   const slug = `${slugify(name)}-${Date.now().toString(36).slice(-4)}`;
 
   if (IS_DEMO_MODE) {
-    onProgress?.(45, 'Uploading APK & assets to GitHub Releases (Demo)...');
+    onProgress?.(45, 'Uploading APK & assets to GitHub Releases (Demo)...', { step: 1 });
     await new Promise((r) => setTimeout(r, 300));
-    onProgress?.(78, 'Running VirusTotal v3 malware scan...');
+    onProgress?.(78, 'Running VirusTotal v3 malware scan...', { step: 3 });
     await new Promise((r) => setTimeout(r, 300));
 
     const iconUrl = iconFile
@@ -342,7 +470,7 @@ export async function uploadAndSubmitApp(payload, user, onProgress) {
       submittedAt: new Date().toISOString()
     };
 
-    onProgress?.(100, 'Submitted for Admin approval!');
+    onProgress?.(100, 'Submitted for Admin approval!', { step: 4 });
     saveDemoState({
       ...demoState,
       submissions: [sub, ...demoState.submissions]
@@ -350,48 +478,59 @@ export async function uploadAndSubmitApp(payload, user, onProgress) {
     return sub;
   }
 
-  // LIVE PRODUCTION MODE (V2 Streaming: uploads 1 file at a time — zero Worker RAM crash!)
-  const idToken = await fbAuth.currentUser.getIdToken();
+  const idToken = await fbAuth.currentUser.getIdToken(true);
 
-  async function uploadSingleFile(file, fileName) {
-    const res = await fetch(`${WORKER_URL}/upload-asset`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${idToken}`,
-        'Content-Type': file.type || 'application/octet-stream',
-        'X-File-Name': fileName,
-        'X-File-Type': file.type || 'application/octet-stream',
-        'X-File-Size': String(file.size)
-      },
-      body: file
-    });
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(errText || `Failed to upload ${fileName}`);
+  onProgress?.(12, `Uploading APK (0.00 / ${sizeMB.toFixed(2)} MB)...`, {
+    step: 1,
+    loadedMB: 0,
+    totalMB: sizeMB,
+    speedMBps: 0
+  });
+
+  const apkUrl = await uploadFileWithXhr(
+    `${WORKER_URL}/upload-asset`,
+    apkFile,
+    `${slug}.apk`,
+    idToken,
+    ({ fraction, loadedMB, totalMB, speedMBps }) => {
+      const pct = Math.min(70, Math.round(12 + fraction * 58));
+      const label =
+        fraction >= 0.99
+          ? `Finalizing APK on GitHub Releases (${totalMB.toFixed(2)} MB)...`
+          : `Uploading APK (${loadedMB.toFixed(2)} / ${totalMB.toFixed(2)} MB)...`;
+      onProgress?.(pct, label, { step: 1, loadedMB, totalMB, speedMBps });
     }
-    const json = await res.json();
-    return json.url;
-  }
-
-  onProgress?.(25, `Uploading APK (${sizeMB} MB) to GitHub Releases...`);
-  const apkUrl = await uploadSingleFile(apkFile, `${slug}.apk`);
+  );
 
   let iconUrl = '';
   if (iconFile) {
-    onProgress?.(55, 'Uploading app icon...');
-    iconUrl = await uploadSingleFile(iconFile, `${slug}-icon-${iconFile.name}`);
+    onProgress?.(73, 'Uploading app icon...', { step: 2 });
+    iconUrl = await uploadFileWithXhr(
+      `${WORKER_URL}/upload-asset`,
+      iconFile,
+      `${slug}-icon-${iconFile.name}`,
+      idToken,
+      ({ fraction }) => {
+        onProgress?.(Math.round(73 + fraction * 4), 'Uploading app icon...', { step: 2 });
+      }
+    );
   }
 
   const screenshotUrls = [];
   const shots = screenshotFiles || [];
   for (let i = 0; i < shots.length; i += 1) {
-    const pct = 62 + Math.round(((i + 1) / Math.max(shots.length, 1)) * 18);
-    onProgress?.(pct, `Uploading screenshot ${i + 1}/${shots.length}...`);
-    const shotUrl = await uploadSingleFile(shots[i], `${slug}-shot-${i}-${shots[i].name}`);
+    const basePct = 77 + Math.round((i / Math.max(shots.length, 1)) * 11);
+    onProgress?.(basePct, `Uploading screenshot ${i + 1} of ${shots.length}...`, { step: 2 });
+    const shotUrl = await uploadFileWithXhr(
+      `${WORKER_URL}/upload-asset`,
+      shots[i],
+      `${slug}-shot-${i}-${shots[i].name}`,
+      idToken
+    );
     screenshotUrls.push(shotUrl);
   }
 
-  onProgress?.(85, 'Checking VirusTotal v3 report...');
+  onProgress?.(90, 'Checking VirusTotal v3 security scan...', { step: 3 });
   let vtData = {
     vtStatus: 'scanning',
     vtStats: { malicious: 0, suspicious: 0, harmless: 0, undetected: 0, total: 0 },
@@ -410,10 +549,10 @@ export async function uploadAndSubmitApp(payload, user, onProgress) {
       vtData = await vtRes.json();
     }
   } catch {
-    // Non-blocking: admin can still inspect full VT report from Admin Panel
+    // Non-blocking
   }
 
-  onProgress?.(94, 'Saving submission to Firebase...');
+  onProgress?.(96, 'Saving submission to Tejank Verse...', { step: 3 });
   const newRef = push(ref(fbDb, 'submissions'));
   const subData = {
     slug,
@@ -443,7 +582,7 @@ export async function uploadAndSubmitApp(payload, user, onProgress) {
   };
 
   await set(newRef, subData);
-  onProgress?.(100, 'Submitted for Admin approval!');
+  onProgress?.(100, 'Submitted for Admin approval!', { step: 4 });
   return { id: newRef.key, ...subData };
 }
 
@@ -462,7 +601,7 @@ export async function refreshVirusTotalReport(submission) {
     return { vtStatus: 'clean' };
   }
 
-  const idToken = await fbAuth.currentUser.getIdToken();
+  const idToken = await fbAuth.currentUser.getIdToken(true);
   const query = submission.vtAnalysisId
     ? `analysisId=${encodeURIComponent(submission.vtAnalysisId)}`
     : `sha256=${encodeURIComponent(submission.sha256)}`;

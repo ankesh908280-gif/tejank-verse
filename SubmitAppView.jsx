@@ -1,8 +1,15 @@
 import React, { useState } from 'react';
-import { UploadCloud, ShieldCheck, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { UploadCloud, ShieldCheck, AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
 import { CATEGORIES, STORE_INFO } from './config';
 import { uploadAndSubmitApp } from './storeService';
 import { formatSizeMB } from './helpers';
+
+const UPLOAD_STEPS = [
+  'SHA-256 Checksum',
+  'Streaming APK',
+  'Icon & Screenshots',
+  'VirusTotal & Save'
+];
 
 export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) {
   const [name, setName] = useState('');
@@ -21,6 +28,7 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [statusText, setStatusText] = useState('');
+  const [uploadMeta, setUploadMeta] = useState({ step: 0, loadedMB: 0, totalMB: 0, speedMBps: 0 });
 
   if (!user) {
     return (
@@ -87,8 +95,9 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
       return;
     }
     setBusy(true);
-    setProgress(5);
+    setProgress(4);
     setStatusText('Preparing upload...');
+    setUploadMeta({ step: 0, loadedMB: 0, totalMB: apkFile.size / (1024 * 1024), speedMBps: 0 });
     try {
       await uploadAndSubmitApp(
         {
@@ -106,9 +115,10 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
           screenshotFiles
         },
         user,
-        (pct, text) => {
+        (pct, text, meta) => {
           setProgress(pct);
           setStatusText(text);
+          if (meta) setUploadMeta((prev) => ({ ...prev, ...meta }));
         }
       );
       onToast?.('App submitted! VirusTotal scan attached & sent for Admin approval.');
@@ -242,7 +252,6 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
           />
         </div>
 
-        {/* APK Upload */}
         <div className="field">
           <label>Android APK File (Required • Max {STORE_INFO.maxApkSizeMB} MB) *</label>
           <label className="upload-zone">
@@ -301,13 +310,38 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
         )}
 
         {busy && (
-          <div style={{ marginBottom: 16 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, fontWeight: 700 }}>
-              <span>{statusText}</span>
-              <span>{progress}%</span>
+          <div className="live-upload-card">
+            <div className="live-upload-head">
+              <span className="live-upload-status">
+                <Loader2 size={16} className="spin" />
+                {statusText}
+              </span>
+              <strong style={{ color: 'var(--accent)', fontSize: 15 }}>{progress}%</strong>
             </div>
             <div className="progress-track">
-              <div className="progress-fill" style={{ width: `${progress}%` }} />
+              <div className="progress-fill animated" style={{ width: `${progress}%` }} />
+            </div>
+            <div className="live-upload-meta">
+              <span>
+                {uploadMeta.step === 1 && uploadMeta.totalMB > 0
+                  ? `${uploadMeta.loadedMB.toFixed(2)} MB / ${uploadMeta.totalMB.toFixed(2)} MB${uploadMeta.speedMBps > 0.05 ? ` • ${uploadMeta.speedMBps.toFixed(2)} MB/s` : ''}`
+                  : 'Upload is running smoothly — please do not close or press back.'}
+              </span>
+            </div>
+            <div className="upload-steps-row">
+              {UPLOAD_STEPS.map((label, idx) => {
+                const done = uploadMeta.step > idx;
+                const active = uploadMeta.step === idx;
+                return (
+                  <span
+                    key={label}
+                    className={`upload-step-pill ${done ? 'done' : active ? 'active' : ''}`}
+                  >
+                    {done ? '✓ ' : active ? '• ' : ''}
+                    {label}
+                  </span>
+                );
+              })}
             </div>
           </div>
         )}
@@ -318,7 +352,7 @@ export default function SubmitAppView({ user, onOpenAuth, onSuccess, onToast }) 
           </span>
           <button type="submit" className="btn btn-primary" disabled={busy}>
             <CheckCircle2 size={16} />
-            {busy ? 'Uploading & Scanning...' : 'Upload & Submit for Approval'}
+            {busy ? `Uploading (${progress}%)...` : 'Upload & Submit for Approval'}
           </button>
         </div>
       </form>

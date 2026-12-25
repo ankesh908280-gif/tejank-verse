@@ -36,6 +36,13 @@ export function getOptimizedImage(url, width = 216, height = 216) {
   return `https://wsrv.nl/?url=${encodeURIComponent(url)}&w=${width}&h=${height}&fit=cover&output=webp&q=82`;
 }
 
+export function getScreenshotPreview(url, maxHeight = 680) {
+  if (!url) return '';
+  if (url.startsWith('data:') || url.startsWith('blob:')) return url;
+  if (url.includes('wsrv.nl')) return url;
+  return `https://wsrv.nl/?url=${encodeURIComponent(url)}&h=${maxHeight}&fit=inside&we&output=webp&q=86`;
+}
+
 export function extractYoutubeId(url = '') {
   if (!url) return '';
   const match = String(url).match(

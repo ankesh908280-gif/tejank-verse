@@ -34,11 +34,18 @@ import AppDetailsView from './AppDetailsView';
 import SubmitAppView from './SubmitAppView';
 import DeveloperPortalView from './DeveloperPortalView';
 import AdminPanelView from './AdminPanelView';
+import ProfileView, { UserAvatar } from './ProfileView';
+import { getSavedProfile } from './storeService';
+import brandLogoImg from './brand-logo.webp';
+import heroBannerImg from './hero-banner.webp';
 
 function parseHash() {
   const raw = (window.location.hash || '#home').replace(/^#/, '');
   if (raw.startsWith('app/')) {
     return { view: 'details', slug: raw.slice(4) };
+  }
+  if (raw.startsWith('creator/')) {
+    return { view: 'creator', slug: decodeURIComponent(raw.slice(8)) };
   }
   const allowed = [
     'home',
@@ -71,8 +78,10 @@ export default function App() {
     reviews: {},
     downloadsDaily: {},
     settings: { broadcast: '', siteTagline: STORE_INFO.tagline },
-    admins: {}
+    admins: {},
+    profiles: {}
   });
+  const [creatorFallbackName, setCreatorFallbackName] = useState('');
   const [user, setUser] = useState(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -107,7 +116,12 @@ export default function App() {
   }
 
   function navigate(view, slug = '') {
-    const nextHash = view === 'details' && slug ? `#app/${slug}` : `#${view}`;
+    const nextHash =
+      view === 'details' && slug
+        ? `#app/${slug}`
+        : view === 'creator' && slug
+        ? `#creator/${encodeURIComponent(slug)}`
+        : `#${view}`;
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
     } else {
@@ -181,7 +195,7 @@ export default function App() {
       {/* Desktop Sidebar */}
       <aside className="sidebar" aria-label="Primary Navigation">
         <div className="brand-box" onClick={() => navigate('home')}>
-          <div className="brand-logo">TV</div>
+          <img src={brandLogoImg} alt="Tejank Verse" className="brand-logo-img" />
           <div>
             <div className="brand-title">{STORE_INFO.name}</div>
             <div className="brand-sub">by {STORE_INFO.developer}</div>
@@ -252,9 +266,7 @@ export default function App() {
       <div className="main-area">
         <header className="topbar">
           <div className="mobile-brand" onClick={() => navigate('home')}>
-            <div className="brand-logo" style={{ width: 32, height: 32, fontSize: 14, borderRadius: 9 }}>
-              TV
-            </div>
+            <img src={brandLogoImg} alt="Tejank Verse" className="brand-logo-img" style={{ width: 32, height: 32, borderRadius: 9 }} />
             <span>{STORE_INFO.name}</span>
           </div>
 
@@ -285,8 +297,9 @@ export default function App() {
             </button>
 
             {user ? (
-              <button className="btn btn-secondary btn-sm" onClick={() => navigate('profile')}>
-                <User size={15} /> {user.displayName?.split(' ')[0] || 'Account'}
+              <button className="btn btn-secondary btn-sm" style={{ paddingLeft: 6 }} onClick={() => navigate('profile')}>
+                <UserAvatar profile={{ ...getSavedProfile(user.uid, user), ...(store.profiles?.[user.uid] || {}) }} size={22} />
+                {user.displayName?.split(' ')[0] || 'Account'}
               </button>
             ) : (
               <button className="btn btn-primary btn-sm" onClick={() => setAuthModalOpen(true)}>
@@ -340,12 +353,13 @@ export default function App() {
           {/* HOME VIEW */}
           {route.view === 'home' && (
             <div>
-              <section className="hero-card">
-                <div>
+              <section className="hero-card hero-card-v3">
+                <div className="hero-content">
+                  <span className="hero-pill">✨ Indie Android App Store • Free &amp; Safe</span>
                   <h1>{STORE_INFO.name}</h1>
                   <p>
                     {store.settings?.siteTagline || STORE_INFO.tagline}. Discover indie Android
-                    apps or publish your own APK up to {STORE_INFO.maxApkSizeMB} MB — 100% free &
+                    apps or publish your own APK up to {STORE_INFO.maxApkSizeMB} MB — 100% free &amp;
                     VirusTotal checked.
                   </p>
                   <div className="hero-actions">
@@ -356,16 +370,19 @@ export default function App() {
                       <UploadCloud size={16} /> Publish Your APK
                     </button>
                   </div>
+                  <div className="hero-stats" style={{ marginTop: 18 }}>
+                    <div className="hero-stat-box">
+                      <strong>{store.apps.length}</strong>
+                      <span>Verified APKs</span>
+                    </div>
+                    <div className="hero-stat-box">
+                      <strong>{formatCount(totalDownloads)}</strong>
+                      <span>Downloads</span>
+                    </div>
+                  </div>
                 </div>
-                <div className="hero-stats">
-                  <div className="hero-stat-box">
-                    <strong>{store.apps.length}</strong>
-                    <span>Verified APKs</span>
-                  </div>
-                  <div className="hero-stat-box">
-                    <strong>{formatCount(totalDownloads)}</strong>
-                    <span>Downloads</span>
-                  </div>
+                <div className="hero-art-wrap">
+                  <img src={heroBannerImg} alt="Tejank Verse Indie Store" className="hero-art-img" />
                 </div>
               </section>
 
@@ -584,6 +601,10 @@ export default function App() {
               user={user}
               onBack={() => navigate('home')}
               onOpenAuth={() => setAuthModalOpen(true)}
+              onOpenCreator={(uid, devName) => {
+                setCreatorFallbackName(devName || '');
+                navigate('creator', uid || devName || 'creator');
+              }}
               onToast={showToast}
             />
           )}
@@ -652,46 +673,28 @@ export default function App() {
             </div>
           )}
 
-          {/* PROFILE VIEW */}
-          {route.view === 'profile' && (
-            <div className="details-card">
-              <h1 style={{ fontSize: 22, fontWeight: 800, marginBottom: 12 }}>Account & Preferences</h1>
-              {user ? (
-                <div style={{ display: 'grid', gap: 12 }}>
-                  <p>
-                    <strong>Name:</strong> {user.displayName}
-                  </p>
-                  <p>
-                    <strong>Email:</strong> {user.email}
-                  </p>
-                  <p>
-                    <strong>Role:</strong> {isAdmin ? 'Administrator' : 'Developer / Member'}
-                  </p>
-                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 8 }}>
-                    <button className="btn btn-primary btn-sm" onClick={() => navigate('dev')}>
-                      Open Dev Studio
-                    </button>
-                    {isAdmin && (
-                      <button className="btn btn-secondary btn-sm" onClick={() => navigate('admin')}>
-                        Open Admin Panel
-                      </button>
-                    )}
-                    <button className="btn btn-danger btn-sm" onClick={handleLogout}>
-                      <LogOut size={15} /> Sign Out
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <p style={{ color: 'var(--text-muted)', marginBottom: 14 }}>
-                    Sign in to upload your APKs, post reviews, and access Developer Studio.
-                  </p>
-                  <button className="btn btn-primary" onClick={() => setAuthModalOpen(true)}>
-                    <LogIn size={16} /> Login / Sign Up
-                  </button>
-                </div>
-              )}
-            </div>
+          {/* PROFILE & CREATOR VIEW */}
+          {(route.view === 'profile' || route.view === 'creator') && (
+            <ProfileView
+              user={user}
+              isAdmin={isAdmin}
+              apps={store.apps}
+              profiles={store.profiles}
+              creatorUid={route.view === 'creator' ? route.slug : ''}
+              creatorFallbackName={creatorFallbackName}
+              onOpenAuth={() => setAuthModalOpen(true)}
+              onNavigate={navigate}
+              onOpenApp={openApp}
+              onLogout={handleLogout}
+              onProfileUpdated={(updated) => {
+                setUser((prev) =>
+                  prev
+                    ? { ...prev, displayName: updated.displayName, photoURL: updated.photoURL }
+                    : prev
+                );
+              }}
+              onToast={showToast}
+            />
           )}
         </main>
 

@@ -7,6 +7,7 @@ import {
   Star,
   ExternalLink,
   CheckCircle2,
+  Share2,
   X
 } from 'lucide-react';
 import { CATEGORIES } from './config';
@@ -14,6 +15,7 @@ import {
   formatCount,
   formatSizeMB,
   getOptimizedImage,
+  getScreenshotPreview,
   extractYoutubeId
 } from './helpers';
 import { recordDownload, submitReview, isDemoMode } from './storeService';
@@ -24,6 +26,7 @@ export default function AppDetailsView({
   user,
   onBack,
   onOpenAuth,
+  onOpenCreator,
   onToast
 }) {
   const [rating, setRating] = useState(5);
@@ -61,6 +64,25 @@ export default function AppDetailsView({
       }
     } catch (err) {
       onToast?.(err.message || 'Download failed');
+    }
+  }
+
+  async function handleShare() {
+    const shareUrl = window.location.href;
+    const shareText = `Check out ${app.name} (v${app.version}) on Tejank Verse!`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: app.name, text: shareText, url: shareUrl });
+        return;
+      } catch {
+        // User cancelled share
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      onToast?.('App link copied to clipboard!');
+    } catch {
+      onToast?.('Share link ready in address bar');
     }
   }
 
@@ -114,7 +136,15 @@ export default function AppDetailsView({
 
             <h1 style={{ fontSize: 26, fontWeight: 800, letterSpacing: '-0.02em' }}>{app.name}</h1>
             <p style={{ color: 'var(--text-muted)', fontSize: 14, marginTop: 2 }}>
-              By <strong>{app.developerName}</strong> • {app.packageName}
+              By{' '}
+              <button
+                type="button"
+                className="creator-link-btn"
+                onClick={() => onOpenCreator?.(app.developerUid, app.developerName)}
+              >
+                {app.developerName}
+              </button>{' '}
+              • {app.packageName}
             </p>
             <p style={{ marginTop: 8, fontSize: 14.5 }}>{app.tagline}</p>
 
@@ -122,6 +152,9 @@ export default function AppDetailsView({
               <button className="btn btn-primary" onClick={handleDownload}>
                 <Download size={17} />
                 DOWNLOAD APK ({formatSizeMB(app.sizeMB)})
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={handleShare}>
+                <Share2 size={15} /> Share
               </button>
               {app.vtReportUrl && (
                 <a
@@ -178,14 +211,18 @@ export default function AppDetailsView({
 
         {app.screenshots && app.screenshots.length > 0 && (
           <div style={{ marginTop: 20 }}>
-            <h3 style={{ fontSize: 16, fontWeight: 800, marginBottom: 10 }}>Preview Screenshots</h3>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <h3 style={{ fontSize: 16, fontWeight: 800 }}>Preview Screenshots</h3>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Tap any screenshot to zoom</span>
+            </div>
             <div className="screenshots-row">
               {app.screenshots.map((src, i) => (
                 <img
                   key={i}
-                  src={getOptimizedImage(src, 640, 360)}
+                  src={getScreenshotPreview(src)}
                   alt={`${app.name} preview ${i + 1}`}
                   className="screenshot-img"
+                  loading="lazy"
                   onClick={() => setLightboxImg(src)}
                 />
               ))}
@@ -223,7 +260,6 @@ export default function AppDetailsView({
         </div>
       </div>
 
-      {/* Ratings & Reviews */}
       <div className="details-card">
         <h3 style={{ fontSize: 18, fontWeight: 800, marginBottom: 14 }}>
           Ratings & Reviews ({reviewList.length})
@@ -299,10 +335,10 @@ export default function AppDetailsView({
 
       {lightboxImg && (
         <div className="modal-backdrop" onClick={() => setLightboxImg('')}>
-          <div style={{ position: 'relative', maxWidth: '92vw', maxHeight: '88vh' }} onClick={(e) => e.stopPropagation()}>
+          <div style={{ position: 'relative', maxWidth: '94vw', maxHeight: '90vh' }} onClick={(e) => e.stopPropagation()}>
             <button
               className="icon-btn"
-              style={{ position: 'absolute', top: -14, right: -14 }}
+              style={{ position: 'absolute', top: -14, right: -14, zIndex: 2 }}
               onClick={() => setLightboxImg('')}
               aria-label="Close preview"
             >
@@ -311,7 +347,7 @@ export default function AppDetailsView({
             <img
               src={lightboxImg}
               alt="Full preview"
-              style={{ maxWidth: '90vw', maxHeight: '84vh', borderRadius: 16 }}
+              style={{ maxWidth: '92vw', maxHeight: '86vh', borderRadius: 16, objectFit: 'contain' }}
             />
           </div>
         </div>
